@@ -455,8 +455,11 @@
     .bookmakers-grid { grid-template-columns: 1fr; }
   }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<script src="{{ url_for('static', filename='ui.js') }}"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 
 <div class="header">
   <div class="header-inner">
@@ -465,40 +468,41 @@
       <h1>Tennis<span>Predict</span></h1>
     </div>
     <div class="controls">
-      <div style="display:flex;gap:0.25rem;align-items:center;margin-right:0.5rem">
-        <a href="/" style="color:var(--green);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;background:rgba(16,185,129,0.1)">Predictions</a>
+      <nav aria-label="Pages" style="display:flex;gap:0.25rem;align-items:center;margin-right:0.5rem">
+        <a href="/" aria-current="page" style="color:var(--green);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;background:rgba(16,185,129,0.1)">Predictions</a>
         <a href="/backtest" style="color:var(--text-dim);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;transition:all 0.2s" onmouseover="this.style.color='var(--text)';this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.color='var(--text-dim)';this.style.background='transparent'">Backtest</a>
         <a href="/parlays" style="color:var(--text-dim);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;transition:all 0.2s" onmouseover="this.style.color='var(--text)';this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.color='var(--text-dim)';this.style.background='transparent'">Parlays</a>
-      </div>
-      <div class="pill-group">
+      </nav>
+      <div class="pill-group" role="group" aria-label="League">
         <button class="pill active" data-league="ALL">All</button>
         <button class="pill" data-league="ATP">ATP</button>
         <button class="pill" data-league="WTA">WTA</button>
       </div>
       <div class="search-wrap">
-        <span class="search-icon">&#128269;</span>
+        <label for="searchBox" class="sr-only">Search player</label>
+        <span class="search-icon" aria-hidden="true">&#128269;</span>
         <input type="text" class="search-box" id="searchBox" placeholder="Search player..." autocomplete="off">
-        <button class="search-clear" id="searchClear">&times;</button>
+        <button class="search-clear" id="searchClear" type="button" aria-label="Clear search">&times;</button>
       </div>
-      <span id="statusDot" style="width:8px;height:8px;border-radius:50%;background:var(--text-muted);display:inline-block" title="Checking status..."></span>
+      <span id="statusDot" role="img" aria-label="Checking data source status" style="width:8px;height:8px;border-radius:50%;background:var(--text-muted);display:inline-block" title="Checking status..."></span>
       <button class="refresh-btn" onclick="loadPredictions()">Refresh</button>
     </div>
   </div>
 </div>
 
-<div class="main">
+<div class="main" id="main" role="main">
   <div class="stats-bar" id="statsBar">
     <div class="stat-card"><div class="label">Matches</div><div class="value blue" id="statMatches">-</div></div>
     <div class="stat-card"><div class="label">With Odds</div><div class="value green" id="statOdds">-</div></div>
-    <div class="stat-card"><div class="label">Value Bets</div><div class="value yellow" id="statValue">-</div></div>
-    <div class="stat-card"><div class="label">Avg Confidence</div><div class="value green" id="statConf">-</div></div>
+    <div class="stat-card"><div class="label">Model edges vs market</div><div class="value yellow" id="statValue">-</div></div>
+    <div class="stat-card"><div class="label">Avg model estimate</div><div class="value green" id="statConf">-</div></div>
   </div>
 
   <div style="display:flex;justify-content:space-between;align-items:baseline">
-    <div class="section-label">Upcoming Matches &amp; Predictions</div>
+    <h2 class="section-label">Upcoming matches &amp; model estimates</h2>
     <div class="search-count" id="searchCount"></div>
   </div>
-  <div class="matches-grid" id="matchesGrid">
+  <div class="matches-grid" id="matchesGrid" data-live>
     <div class="loading-state">
       <div class="spinner"></div>
       <div>Loading predictions...</div>
@@ -612,11 +616,11 @@ function renderMatch(p) {
       <div class="match-footer">
         <div class="confidence-badge">
           <span class="conf-dot ${confDotClass}"></span>
-          ${p.confidence || 0}% confidence \u00b7 ${p.num_bookmakers || 0} books
+          ${p.confidence || 0}% model estimate \u00b7 ${p.num_bookmakers || 0} books
         </div>
         <div style="display:flex;gap:0.5rem;align-items:center">
           ${movementHtml}
-          ${valueCount > 0 ? `<span class="value-badge">${valueCount} value bet${valueCount > 1 ? 's' : ''}</span>` : ''}
+          ${valueCount > 0 ? `<span class="value-badge">${valueCount} model edge${valueCount > 1 ? 's' : ''}</span>` : ''}
         </div>
       </div>
     `;
@@ -639,7 +643,7 @@ function renderMatch(p) {
       `).join('');
       valueBetsHtml = `
         <div class="details-section">
-          <h4>ML-Confirmed Value Bets (5%+ Edge)</h4>
+          <h4>Model estimate above market price (5+ pt gap)</h4>
           <div class="value-bets-list">${rows}</div>
         </div>
       `;
@@ -753,7 +757,7 @@ async function loadPredictions() {
     // Offline banner
     let offlineBanner = '';
     if (data.offline) {
-      offlineBanner = '<div style="background:#78350f;border:1px solid #92400e;border-radius:8px;padding:0.75rem 1rem;margin-bottom:0.75rem;font-size:0.8rem;color:#fbbf24">OFFLINE MODE — Showing cached predictions. API key expired or unavailable. Backtest + NN model still work fully.</div>';
+      offlineBanner = '<div class="notice" role="status"><strong>Offline mode.</strong> Showing cached data because no SportsGameOdds key is configured or it was rejected. Backtests still work from local caches.</div>';
     }
 
     // Apply current search filter if any
@@ -762,12 +766,12 @@ async function loadPredictions() {
       filterMatches(q);
       if (offlineBanner) grid.innerHTML = offlineBanner + grid.innerHTML;
     } else if (predictions.length === 0) {
-      grid.innerHTML = offlineBanner + '<div class="no-matches">No upcoming matches found. Try a different filter.</div>';
+      grid.innerHTML = offlineBanner + '<div class="empty-state">No upcoming matches found for this filter. Try another league or refresh later.</div>';
     } else {
       grid.innerHTML = offlineBanner + predictions.map(renderMatch).join('');
     }
   } catch (err) {
-    grid.innerHTML = `<div class="error-state">Failed to load predictions: ${esc(err.message)}</div>`;
+    grid.innerHTML = `<div class="error-state" role="alert">Could not load predictions: ${esc(err.message)}. <button type="button" class="refresh-btn" onclick="loadPredictions()">Try again</button></div>`;
   } finally {
     btn.classList.remove('loading');
     btn.textContent = 'Refresh';
@@ -799,5 +803,11 @@ checkStatus();
 setInterval(loadPredictions, 120000);
 </script>
 
+<footer class="site-footer">
+  Percentages on this site are <strong>model estimates</strong> from past odds and results, not
+  guarantees, and backtests are simulations on historical data. Sports betting can lose money:
+  only stake what you can afford to lose. If gambling stops being fun, help is available at
+  1-800-GAMBLER (US) or <a href="https://www.ncpgambling.org/">ncpgambling.org</a>.
+</footer>
 </body>
 </html>

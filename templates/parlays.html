@@ -217,35 +217,38 @@
     .bet-box { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<script src="{{ url_for('static', filename='ui.js') }}"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 
 <div class="header">
   <div class="header-inner">
     <div class="logo">
-      <div class="logo-icon">$</div>
+      <div class="logo-icon" aria-hidden="true">$</div>
       <h1>Tennis<span>Predict</span> Parlays</h1>
     </div>
-    <div class="nav-links">
+    <nav class="nav-links" aria-label="Pages">
       <a href="/">Predictions</a>
       <a href="/backtest">Backtest</a>
-      <a href="/parlays" class="active">Parlays</a>
-    </div>
+      <a href="/parlays" class="active" aria-current="page">Parlays</a>
+    </nav>
     <div class="controls">
       <div class="control-group">
-        <span class="control-label">Bankroll $</span>
+        <label class="control-label" for="bankrollInput">Bankroll $</label>
         <input type="number" class="control-input" id="bankrollInput" value="120" min="1">
       </div>
       <div class="control-group">
-        <span class="control-label">Max Legs</span>
+        <label class="control-label" for="maxLegsInput">Max legs</label>
         <input type="number" class="control-input" id="maxLegsInput" value="4" min="2" max="6" style="width:50px">
       </div>
-      <button class="go-btn" onclick="loadParlays()">Find Parlays</button>
+      <button class="go-btn" type="button" onclick="loadParlays()">Find parlays</button>
     </div>
   </div>
 </div>
 
-<div class="main">
+<div class="main" id="main" role="main">
   <div class="strategy-box">
     <h3>Parlay Strategy Guide</h3>
     <p>Parlays multiply odds but compound the vig. The market is efficient — no individual tennis bet has a true edge after vig. But you can minimize the house take by using the best available odds per sportsbook, favoring high-probability picks, and keeping parlays short.</p>
@@ -257,7 +260,7 @@
     </div>
   </div>
 
-  <div id="content">
+  <div id="content" data-live>
     <div class="loading-state">
       <div class="spinner"></div>
       <div>Finding best parlays...</div>
@@ -266,6 +269,11 @@
 </div>
 
 <script>
+// Escape API text before it goes into innerHTML
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
 function formatTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -273,7 +281,7 @@ function formatTime(iso) {
 }
 
 function renderParlay(p, idx) {
-  const picks = p.legs.map(l => l.pick.split(' ').pop()).join(' + ');
+  const picks = p.legs.map(l => esc(String(l.pick).split(' ').pop())).join(' + ');
   const evBadge = p.ev_pct >= 0
     ? `<span class="parlay-badge badge-ev-pos">EV +${p.ev_pct}%</span>`
     : `<span class="parlay-badge badge-ev-neg">EV ${p.ev_pct}%</span>`;
@@ -285,9 +293,9 @@ function renderParlay(p, idx) {
     legsHtml += `
       <div class="leg-row">
         <div>
-          <div class="leg-pick">${leg.pick}</div>
-          <div class="leg-vs">vs ${leg.opponent} &middot; ${leg.league} &middot; ${formatTime(leg.starts_at)}</div>
-          <div style="font-size:0.65rem;color:var(--text-muted);margin-top:0.15rem">Best @ ${leg.best_book}</div>
+          <div class="leg-pick">${esc(leg.pick)}</div>
+          <div class="leg-vs">vs ${esc(leg.opponent)} &middot; ${esc(leg.league)} &middot; ${formatTime(leg.starts_at)}</div>
+          <div style="font-size:0.65rem;color:var(--text-muted);margin-top:0.15rem">Best @ ${esc(leg.best_book)}</div>
         </div>
         <div style="color:var(--green)">${leg.model_prob}%</div>
         <div style="color:var(--text-muted)">${leg.book_implied}%</div>
@@ -304,20 +312,20 @@ function renderParlay(p, idx) {
           ${evBadge}
           <div>
             <div class="parlay-headline">${picks}</div>
-            <div class="parlay-sub">Win prob: ${p.true_prob}% &middot; Odds: ${p.parlay_odds} (${p.decimal_odds}x)</div>
+            <div class="parlay-sub">Model estimate: ${p.true_prob}% &middot; Odds: ${p.parlay_odds} (${p.decimal_odds}x)</div>
           </div>
         </div>
         <div class="parlay-numbers">
           <div class="parlay-num">
-            <div class="n-label">Bet</div>
+            <div class="n-label">Example stake</div>
             <div class="n-value orange">$${p.suggested_bet}</div>
           </div>
           <div class="parlay-num">
-            <div class="n-label">Win</div>
+            <div class="n-label">Payout if all win</div>
             <div class="n-value green">$${p.potential_payout}</div>
           </div>
           <div class="parlay-num">
-            <div class="n-label">Profit</div>
+            <div class="n-label">Profit if all win</div>
             <div class="n-value green">+$${p.potential_profit}</div>
           </div>
         </div>
@@ -326,7 +334,7 @@ function renderParlay(p, idx) {
         ${legsHtml}
         <div class="bet-box">
           <div class="bet-item"><div class="b-label">Combined Odds</div><div class="b-value">${p.parlay_odds} (${p.decimal_odds}x)</div></div>
-          <div class="bet-item"><div class="b-label">True Win Prob</div><div class="b-value green">${p.true_prob}%</div></div>
+          <div class="bet-item"><div class="b-label">Model estimate (all legs)</div><div class="b-value green">${p.true_prob}%</div></div>
           <div class="bet-item"><div class="b-label">Book Implied</div><div class="b-value" style="color:var(--text-muted)">${p.implied_prob}%</div></div>
           <div class="bet-item"><div class="b-label">Total Vig</div><div class="b-value red">${p.total_vig}%</div></div>
           <div class="bet-item"><div class="b-label">EV per $1</div><div class="b-value ${p.ev_pct >= 0 ? 'green' : 'red'}">${p.ev_pct >= 0 ? '+' : ''}${p.ev_pct}%</div></div>
@@ -346,6 +354,11 @@ function renderSection(title, parlays, emptyMsg) {
 
 function renderParlays(data) {
   let html = '';
+  if (!data.total_legs) {
+    document.getElementById('content').innerHTML =
+      '<div class="empty-state">No upcoming matches with usable odds right now, so there is nothing to combine. Check back closer to match days.</div>';
+    return;
+  }
 
   // Stats
   html += `
@@ -353,7 +366,7 @@ function renderParlays(data) {
       <div class="stat-card"><div class="label">Matches</div><div class="value blue">${data.total_legs}</div></div>
       <div class="stat-card"><div class="label">Combos</div><div class="value orange">${data.stats.total_combos.toLocaleString()}</div></div>
       <div class="stat-card"><div class="label">Bankroll</div><div class="value green">$${data.bankroll}</div></div>
-      <div class="stat-card"><div class="label">Least Vig</div><div class="value ${data.stats.best_ev >= 0 ? 'green' : 'yellow'}">${(data.stats.best_ev * 100).toFixed(1)}%</div></div>
+      <div class="stat-card"><div class="label">Best EV (model estimate)</div><div class="value ${data.stats.best_ev >= 0 ? 'green' : 'yellow'}">${(data.stats.best_ev * 100).toFixed(1)}%</div></div>
     </div>
   `;
 
@@ -402,16 +415,16 @@ function renderParlays(data) {
                 <th>Book Implied</th>
                 <th>Book Odds</th>
                 <th>Edge</th>
-                <th>Confidence</th>
+                <th>Model estimate</th>
               </tr></thead>
               <tbody>
     `;
     for (const leg of data.viable_legs) {
       const edgeClass = leg.edge > 0 ? 'green' : 'red';
       html += `<tr>
-        <td style="font-weight:700">${leg.pick}</td>
-        <td style="color:var(--text-muted)">${leg.opponent}</td>
-        <td>${leg.league}</td>
+        <td style="font-weight:700">${esc(leg.pick)}</td>
+        <td style="color:var(--text-muted)">${esc(leg.opponent)}</td>
+        <td>${esc(leg.league)}</td>
         <td>${leg.model_prob}%</td>
         <td style="color:var(--text-muted)">${leg.book_implied}%</td>
         <td><strong>${leg.book_odds}</strong></td>
@@ -438,11 +451,17 @@ async function loadParlays() {
     if (!data.success) throw new Error(data.error || 'Failed');
     renderParlays(data);
   } catch (err) {
-    content.innerHTML = `<div class="error-state">Failed: ${err.message}</div>`;
+    content.innerHTML = `<div class="error-state" role="alert">Could not build parlays: ${esc(err.message)}. <button type="button" class="go-btn" onclick="loadParlays()">Try again</button></div>`;
   }
 }
 
 loadParlays();
 </script>
+<footer class="site-footer">
+  Percentages on this site are <strong>model estimates</strong> from past odds and results, not
+  guarantees, and backtests are simulations on historical data. Sports betting can lose money:
+  only stake what you can afford to lose. If gambling stops being fun, help is available at
+  1-800-GAMBLER (US) or <a href="https://www.ncpgambling.org/">ncpgambling.org</a>.
+</footer>
 </body>
 </html>

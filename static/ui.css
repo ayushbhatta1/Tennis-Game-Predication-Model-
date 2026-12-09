@@ -1,0 +1,110 @@
+/* Shared theme, accessibility and notice styles for all pages.
+   Loaded after each page's own <style>, so these values win. */
+
+:root {
+  color-scheme: dark;
+  --text-muted: #8494a9; /* raised for WCAG AA contrast on the dark background */
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --card-hover: #f1f5f9;
+  --border: #dbe2ea;
+  --green: #047857;
+  --green-dim: #d1fae5;
+  --red: #b91c1c;
+  --red-dim: #fee2e2;
+  --yellow: #b45309;
+  --yellow-dim: #fef3c7;
+  --blue: #1d4ed8;
+  --purple: #6d28d9;
+  --orange: #c2410c;
+  --text: #0f172a;
+  --text-dim: #334155;
+  --text-muted: #5b6b80;
+  --accent: #047857;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --card-hover: #f1f5f9;
+    --border: #dbe2ea;
+    --green: #047857;
+    --green-dim: #d1fae5;
+    --red: #b91c1c;
+    --red-dim: #fee2e2;
+    --yellow: #b45309;
+    --yellow-dim: #fef3c7;
+    --blue: #1d4ed8;
+    --purple: #6d28d9;
+    --orange: #c2410c;
+    --text: #0f172a;
+    --text-dim: #334155;
+    --text-muted: #5b6b80;
+    --accent: #047857;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+.skip-link {
+  position: absolute; left: 0.5rem; top: -3rem; z-index: 100;
+  background: var(--card); color: var(--text); padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.skip-link:focus { top: 0.5rem; }
+
+.theme-toggle {
+  background: transparent; color: var(--text-dim); border: 1px solid var(--border);
+  border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem; cursor: pointer;
+  min-height: 2rem;
+}
+.theme-toggle:hover { color: var(--text); background: var(--card-hover); }
+
+.notice {
+  border: 1px solid var(--border); border-left: 4px solid var(--yellow);
+  background: var(--card); color: var(--text-dim);
+  border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.75rem; font-size: 0.8rem;
+}
+.notice strong { color: var(--text); }
+
+.empty-state {
+  text-align: center; padding: 3rem 1.5rem; color: var(--text-dim);
+  border: 1px dashed var(--border); border-radius: 12px;
+}
+
+.site-footer {
+  max-width: 1400px; margin: 2rem auto 0; padding: 1rem 1.5rem 2rem;
+  color: var(--text-muted); font-size: 0.75rem; line-height: 1.5;
+  border-top: 1px solid var(--border);
+}
+.site-footer a { color: var(--text-dim); }
+
+[role="button"][aria-expanded] { cursor: pointer; }
+
+@media (max-width: 640px) {
+  .controls { flex-wrap: wrap; gap: 0.5rem; }
+  .theme-toggle { order: 99; }
+}

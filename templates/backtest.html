@@ -481,8 +481,11 @@
     .league-grid { grid-template-columns: 1fr; }
   }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='ui.css') }}">
+<script src="{{ url_for('static', filename='ui.js') }}"></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 
 <div class="header">
   <div class="header-inner">
@@ -490,12 +493,12 @@
       <div class="logo-icon">&#9881;</div>
       <h1>Tennis<span>Predict</span> Backtest</h1>
     </div>
-    <div class="nav-links">
+    <nav class="nav-links" aria-label="Pages">
       <a href="/">Predictions</a>
-      <a href="/backtest" class="active">Backtest</a>
-    </div>
+      <a href="/backtest" class="active" aria-current="page">Backtest</a>
+    </nav>
     <div class="controls">
-      <div class="pill-group" id="periodPills">
+      <div class="pill-group" id="periodPills" role="group" aria-label="Period">
         <button class="pill" data-period="1month">1M</button>
         <button class="pill" data-period="3months">3M</button>
         <button class="pill" data-period="6months">6M</button>
@@ -507,12 +510,12 @@
   </div>
 </div>
 
-<div class="main">
-  <div id="content">
+<div class="main" id="main" role="main">
+  <div id="content" data-live>
     <div class="loading-state">
       <div class="spinner"></div>
       <div>Running backtest... fetching historical data</div>
-      <div style="margin-top:0.5rem;font-size:0.8rem;color:#475569">First run fetches all historical data and may take 1-2 minutes. Subsequent loads are cached.</div>
+      <div style="margin-top:0.5rem;font-size:0.8rem;color:var(--text-muted)">First run fetches all historical data and may take 1-2 minutes. Subsequent loads are cached.</div>
     </div>
   </div>
 </div>
@@ -541,8 +544,8 @@ function escapeText(value) {
 function renderBacktest(data) {
   const s = data.summary;
   if (!s.total_matches) {
-    document.getElementById('content').textContent =
-      'No settled matches with opening odds were available for this period.';
+    document.getElementById('content').innerHTML =
+      '<div class="empty-state">No settled matches with opening odds were available for this period. Try a longer window.</div>';
     return;
   }
   let html = '';
@@ -555,7 +558,7 @@ function renderBacktest(data) {
         <div class="sub">${s.correct.toLocaleString()} correct in ${s.total_matches.toLocaleString()} settled matches</div>
       </div>
       <div class="hero-card">
-        <div class="label">Value Bets</div>
+        <div class="label">Model-edge bets (simulated)</div>
         <div class="value yellow">${s.total_value_bets.toLocaleString()}</div>
         <div class="sub">Win rate: ${s.value_win_rate}% | ROI: ${s.value_roi > 0 ? '+' : ''}${s.value_roi}%</div>
       </div>
@@ -692,7 +695,7 @@ function renderBacktest(data) {
   html += `</div></div>`;
 
   // Confidence Accuracy
-  html += `<div class="section"><div class="section-title">Accuracy by Confidence Level</div><div class="conf-grid">`;
+  html += `<div class="section"><div class="section-title">Accuracy by model-estimate band</div><div class="conf-grid">`;
   const confLabels = { high: 'High (70%+)', medium: 'Medium (40-70%)', low: 'Low (<40%)' };
   const confColors = { high: 'green', medium: 'yellow', low: 'red' };
   for (const [key, d] of Object.entries(data.confidence_accuracy)) {
@@ -708,7 +711,7 @@ function renderBacktest(data) {
 
   // Value Bets Results
   if (data.value_bets && data.value_bets.length > 0) {
-    html += `<div class="section"><div class="section-title">Value bet results (up to 50)</div><div class="table-container"><div class="table-scroll"><table class="results-table">`;
+    html += `<div class="section"><div class="section-title">Simulated model-edge bets (up to 50)</div><div class="table-container"><div class="table-scroll"><table class="results-table">`;
     html += `<thead><tr><th>Match</th><th>Book</th><th>Player</th><th>Odds</th><th>Edge</th><th>Result</th><th>P/L</th></tr></thead><tbody>`;
     for (const vb of data.value_bets) {
       const wonClass = vb.won ? 'profit-positive' : 'profit-negative';
@@ -842,7 +845,7 @@ async function loadBacktest() {
     <div class="loading-state">
       <div class="spinner"></div>
       <div>Running backtest... fetching historical data</div>
-      <div style="margin-top:0.5rem;font-size:0.8rem;color:#475569">First run fetches all historical data and may take 1-2 minutes. Subsequent loads are cached.</div>
+      <div style="margin-top:0.5rem;font-size:0.8rem;color:var(--text-muted)">First run fetches all historical data and may take 1-2 minutes. Subsequent loads are cached.</div>
     </div>
   `;
 
@@ -852,11 +855,17 @@ async function loadBacktest() {
     if (!data.success) throw new Error(data.error || 'Backtest failed');
     renderBacktest(data);
   } catch (err) {
-    content.textContent = `Backtest failed: ${err.message}`;
+    content.innerHTML = `<div class="error-state" role="alert">Backtest failed: ${escapeText(err.message)}. <button type="button" class="filter-btn" onclick="loadBacktest()">Try again</button></div>`;
   }
 }
 
 loadBacktest();
 </script>
+<footer class="site-footer">
+  Percentages on this site are <strong>model estimates</strong> from past odds and results, not
+  guarantees, and backtests are simulations on historical data. Sports betting can lose money:
+  only stake what you can afford to lose. If gambling stops being fun, help is available at
+  1-800-GAMBLER (US) or <a href="https://www.ncpgambling.org/">ncpgambling.org</a>.
+</footer>
 </body>
 </html>
