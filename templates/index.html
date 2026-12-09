@@ -762,6 +762,7 @@ function userIsInGrid() {
 // auto-refresh for an old league cannot overwrite the view after a switch.
 let loadSeq = 0;
 let manualLoads = 0;
+let lastLoadedAt = 0;
 
 async function loadPredictions(auto = false) {
   if (auto && (manualLoads > 0 || userIsInGrid())) return;
@@ -798,6 +799,7 @@ async function loadPredictions(auto = false) {
 
     // Apply current search filter if any
     filterMatches(searchBox.value.trim());
+    lastLoadedAt = Date.now();
     updateStatus.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   } catch (err) {
     if (token !== loadSeq) return;
@@ -836,10 +838,15 @@ async function checkStatus() {
   text.textContent = label;
 }
 
-// Auto-refresh every 2 minutes
+// Auto-refresh every 2 minutes, but not while the tab is hidden; on return,
+// refresh once if the data is older than that.
+const REFRESH_MS = 120000;
 loadPredictions();
 checkStatus();
-setInterval(() => loadPredictions(true), 120000);
+setInterval(() => { if (!document.hidden) loadPredictions(true); }, REFRESH_MS);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - lastLoadedAt >= REFRESH_MS) loadPredictions(true);
+});
 </script>
 
 <footer class="site-footer">
