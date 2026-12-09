@@ -6,6 +6,7 @@ Flask app with offline fallback — works with or without API key.
 import json
 import logging
 import os
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -87,58 +88,78 @@ def api_available():
 API_CHECK_TTL = 300
 _api_live = None
 _api_checked_at = 0.0
+_api_lock = threading.Lock()
+
+
+def _api_check_due(now):
+    return _api_live is None or now - _api_checked_at >= API_CHECK_TTL
 
 
 def is_api_live():
     global _api_live, _api_checked_at
-    now = time.monotonic()
-    if _api_live is None or now - _api_checked_at >= API_CHECK_TTL:
-        _api_live = api_available()
-        _api_checked_at = now
-        if _api_live:
-            logger.info("SportsGameOdds key accepted: live mode")
-        else:
-            logger.warning("SportsGameOdds key missing or rejected: offline mode (cached data)")
-    return _api_live
+    if not _api_check_due(time.monotonic()):
+        return _api_live
+    with _api_lock:
+        # Another request may have re-checked while this one waited.
+        now = time.monotonic()
+        if _api_check_due(now):
+            _api_live = api_available()
+            _api_checked_at = now
+            if _api_live:
+                logger.info("SportsGameOdds key accepted: live mode")
+            else:
+                logger.warning("SportsGameOdds key missing or rejected: offline mode (cached data)")
+        return _api_live
+
+
+# Live fetches pull every league at once so the snapshots cover all of them;
+# the league filter is applied in memory.
+UPCOMING_FETCH_LIMIT = 100
+
+
+def _filter_league(items, league, key):
+    if league and league != "ALL":
+        return [i for i in items if i.get(key) == league]
+    return items
 
 
 def fetch_upcoming_events(league=None, limit=30):
-    """Fetch upcoming tennis events. Falls back to cached snapshot."""
+    """Fetch upcoming tennis events for all leagues, then filter by league.
+
+    Returns (events, live). live is False when the events came from the
+    cached snapshot; the snapshot is only ever written with live data.
+    """
+    events = None
     if is_api_live():
         try:
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
             params = {
                 "sportID": "TENNIS",
                 "startsAfter": now,
-                "limit": limit,
+                "limit": max(limit, UPCOMING_FETCH_LIMIT),
                 "includeOdds": "true",
             }
-            if league and league != "ALL":
-                params["leagueID"] = league
-
             resp = requests.get(
                 f"{API_BASE}/events", headers=HEADERS, params=params, timeout=15
             )
             resp.raise_for_status()
             events = resp.json().get("data", [])
-
-            # Update snapshot
             with open(SNAPSHOT_UPCOMING, "w") as f:
                 json.dump(events, f)
-
-            return events
         except Exception:
             logger.exception("Live events fetch failed; falling back to cached snapshot")
+            events = None
+
+    if events is not None:
+        return _filter_league(events, league, "leagueID")[:limit], True
 
     # Offline: use cached snapshot
     if os.path.exists(SNAPSHOT_UPCOMING):
         with open(SNAPSHOT_UPCOMING) as f:
             events = json.load(f)
-        if league and league != "ALL":
-            events = [e for e in events if e.get("leagueID") == league]
-        return events[:limit]
+        return _filter_league(events, league, "leagueID")[:limit], False
 
-    return []
+    return [], False
 
 
 @app.route("/")
@@ -153,7 +174,8 @@ def get_predictions():
 
     # Try live first
     try:
-        events = fetch_upcoming_events(league=league)
+        # Predict every league so the snapshot covers all of them.
+        events, live = fetch_upcoming_events(league=None, limit=UPCOMING_FETCH_LIMIT)
         if events:
             predictions = []
             for event in events:
@@ -186,12 +208,13 @@ def get_predictions():
 
             result = {"success": True, "predictions": with_odds + without_odds}
 
-            # Save snapshot
-            with open(SNAPSHOT_PREDICTIONS, "w") as f:
-                json.dump(result, f)
+            # Snapshot holds live, all-league predictions only.
+            if live:
+                with open(SNAPSHOT_PREDICTIONS, "w") as f:
+                    json.dump(result, f)
 
-            offline = not is_api_live()
-            result["offline"] = offline
+            result["predictions"] = _filter_league(result["predictions"], league, "league")
+            result["offline"] = not live
             return jsonify(result)
     except Exception:
         logger.exception("Building live predictions failed; falling back to cached predictions")
@@ -201,10 +224,7 @@ def get_predictions():
         with open(SNAPSHOT_PREDICTIONS) as f:
             result = json.load(f)
         result["offline"] = True
-        if league != "ALL":
-            result["predictions"] = [
-                p for p in result["predictions"] if p.get("league") == league
-            ]
+        result["predictions"] = _filter_league(result.get("predictions", []), league, "league")
         return jsonify(result)
 
     return jsonify({"success": False, "error": "No API and no cached data", "offline": True}), 502
@@ -276,7 +296,7 @@ def get_parlays():
     league = req.args.get("league", "ALL")
 
     try:
-        events = fetch_upcoming_events(league=league, limit=40)
+        events, live = fetch_upcoming_events(league=league, limit=40)
         if events:
             predictions = [calculate_prediction(e) for e in events]
             with_odds = [p for p in predictions if p["has_odds"]]
@@ -285,9 +305,11 @@ def get_parlays():
             )
             full_result = {"success": True, **result}
 
-            # Save snapshot
-            with open(SNAPSHOT_PARLAYS, "w") as f:
-                json.dump(full_result, f)
+            # Never overwrite the snapshot with parlays built from fallback data.
+            if live:
+                with open(SNAPSHOT_PARLAYS, "w") as f:
+                    json.dump(full_result, f)
+            full_result["offline"] = not live
 
             return jsonify(full_result)
     except Exception:

@@ -78,3 +78,98 @@ def test_props_error_is_generic_and_logged(monkeypatch, caplog, exc, status, mes
     assert resp.status_code == status
     assert resp.get_json() == {"success": False, "error": message}
     assert "secret internal detail" in caplog.text
+
+
+class _Resp:
+    def __init__(self, data):
+        self._data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"data": self._data}
+
+
+def _snapshots(monkeypatch, tmp_path):
+    for name in ("SNAPSHOT_UPCOMING", "SNAPSHOT_PREDICTIONS", "SNAPSHOT_PARLAYS"):
+        monkeypatch.setattr(app, name, str(tmp_path / f"{name}.json"))
+
+
+def test_live_fetch_saves_all_leagues_and_filters_in_memory(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    seen = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        seen.update(params)
+        return _Resp(events)
+
+    monkeypatch.setattr(app, "is_api_live", lambda: True)
+    monkeypatch.setattr(app.requests, "get", fake_get)
+    got, live = app.fetch_upcoming_events(league="WTA")
+    assert live is True
+    assert [e["eventID"] for e in got] == ["w"]
+    assert "leagueID" not in seen
+    with open(app.SNAPSHOT_UPCOMING) as f:
+        assert [e["eventID"] for e in app.json.load(f)] == ["a", "w"]
+
+
+def test_failed_live_fetch_is_offline_and_keeps_snapshot(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    old = [{"eventID": "old", "leagueID": "ATP"}]
+    with open(app.SNAPSHOT_UPCOMING, "w") as f:
+        app.json.dump(old, f)
+    monkeypatch.setattr(app, "is_api_live", lambda: True)
+    monkeypatch.setattr(app.requests, "get", _boom(app.requests.ConnectionError))
+    got, live = app.fetch_upcoming_events(league="ALL")
+    assert live is False
+    assert got == old
+    with open(app.SNAPSHOT_UPCOMING) as f:
+        assert app.json.load(f) == old
+
+
+def test_predictions_fallback_is_offline_and_not_saved(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    monkeypatch.setattr(app, "fetch_upcoming_events", lambda **k: (events, False))
+    monkeypatch.setattr(app, "calculate_prediction",
+                        lambda e: {"league": e["leagueID"], "has_odds": False})
+    monkeypatch.setattr(app, "nn_predict_event", lambda e: None)
+    monkeypatch.setattr(app, "mega_predict_match", None)
+    body = app.app.test_client().get("/api/predictions?league=ATP").get_json()
+    assert body["offline"] is True
+    assert [p["league"] for p in body["predictions"]] == ["ATP"]
+    assert not os.path.exists(app.SNAPSHOT_PREDICTIONS)
+
+
+def test_live_predictions_snapshot_holds_all_leagues(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    calls = {}
+
+    def fake_fetch(**k):
+        calls.update(k)
+        return events, True
+
+    monkeypatch.setattr(app, "fetch_upcoming_events", fake_fetch)
+    monkeypatch.setattr(app, "calculate_prediction",
+                        lambda e: {"league": e["leagueID"], "has_odds": False})
+    monkeypatch.setattr(app, "nn_predict_event", lambda e: None)
+    monkeypatch.setattr(app, "mega_predict_match", None)
+    body = app.app.test_client().get("/api/predictions?league=WTA").get_json()
+    assert calls["league"] is None
+    assert body["offline"] is False
+    assert [p["league"] for p in body["predictions"]] == ["WTA"]
+    with open(app.SNAPSHOT_PREDICTIONS) as f:
+        assert [p["league"] for p in app.json.load(f)["predictions"]] == ["ATP", "WTA"]
+
+
+def test_api_check_runs_once_under_lock(monkeypatch):
+    calls = []
+    monkeypatch.setattr(app, "api_available", lambda: calls.append(1) or True)
+    monkeypatch.setattr(app, "_api_live", None)
+    monkeypatch.setattr(app, "_api_checked_at", 0.0)
+    assert app.is_api_live() is True
+    assert app.is_api_live() is True
+    assert len(calls) == 1
