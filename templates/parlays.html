@@ -5,24 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Parlay Builder - TennisPredict</title>
 <style>
-  :root {
-    --bg: #0a0f1a;
-    --card: #111827;
-    --card-hover: #1a2335;
-    --border: #1e293b;
-    --green: #10b981;
-    --green-dim: #065f46;
-    --red: #ef4444;
-    --red-dim: #7f1d1d;
-    --yellow: #f59e0b;
-    --yellow-dim: #78350f;
-    --blue: #3b82f6;
-    --purple: #8b5cf6;
-    --orange: #f97316;
-    --text: #f1f5f9;
-    --text-dim: #94a3b8;
-    --text-muted: #64748b;
-  }
   * { margin:0; padding:0; box-sizing:border-box; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
@@ -30,7 +12,7 @@
   }
 
   .header {
-    background: linear-gradient(135deg, #78350f 0%, #0a0f1a 70%);
+    --header-tint: var(--header-tint-parlays);
     border-bottom: 1px solid var(--border);
     padding: 1.5rem 2rem;
   }
@@ -43,21 +25,13 @@
   .logo-icon {
     width: 36px; height: 36px; background: var(--orange);
     border-radius: 50%; display: flex; align-items: center;
-    justify-content: center; font-size: 18px;
+    justify-content: center; font-size: 18px; color: var(--on-orange);
   }
   .logo h1 { font-size: 1.3rem; font-weight: 700; }
   .logo h1 span { color: var(--orange); }
-  .nav-links { display: flex; gap: 0.5rem; align-items: center; }
-  .nav-links a {
-    color: var(--text-dim); text-decoration: none; font-size: 0.85rem;
-    font-weight: 500; padding: 0.4rem 0.8rem; border-radius: 6px; transition: all 0.2s;
-  }
-  .nav-links a:hover { color: var(--text); background: rgba(255,255,255,0.05); }
-  .nav-links a.active { color: var(--orange); background: rgba(249,115,22,0.1); }
-
   .controls { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
   .control-group { display: flex; align-items: center; gap: 0.4rem; }
-  .control-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
+  .control-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; }
   .control-input {
     background: var(--card); border: 1px solid var(--border); border-radius: 6px;
     color: var(--text); padding: 0.4rem 0.6rem; font-size: 0.85rem; width: 80px;
@@ -66,7 +40,7 @@
   .control-input:focus { border-color: var(--orange); }
   .go-btn {
     padding: 0.5rem 1.2rem; background: var(--orange); border: none;
-    border-radius: 6px; color: #000; font-weight: 700; font-size: 0.85rem;
+    border-radius: 6px; color: var(--on-orange); font-weight: 700; font-size: 0.85rem;
     cursor: pointer; transition: all 0.2s;
   }
   .go-btn:hover { opacity: 0.9; }
@@ -103,7 +77,7 @@
     background: var(--card); border: 1px solid var(--border);
     border-radius: 10px; padding: 1rem; text-align: center;
   }
-  .stat-card .label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat-card .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .stat-card .value { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
   .green { color: var(--green); } .red { color: var(--red); }
   .yellow { color: var(--yellow); } .blue { color: var(--blue); }
@@ -121,24 +95,23 @@
     background: var(--card); border: 1px solid var(--border);
     border-radius: 12px; overflow: hidden; transition: all 0.2s;
   }
-  .parlay-card:hover { border-color: #2d3a4f; }
+  .parlay-card:hover { border-color: var(--border-strong); }
   .parlay-card.positive-ev { border-left: 3px solid var(--green); }
   .parlay-card.negative-ev { border-left: 3px solid var(--red); }
 
   .parlay-header {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 1rem 1.25rem; cursor: pointer;
+    padding: 1rem 1.25rem; flex-wrap: wrap; gap: 0.75rem;
   }
-  .parlay-header:hover { background: var(--card-hover); }
 
   .parlay-title { display: flex; align-items: center; gap: 0.75rem; }
   .parlay-badge {
     padding: 0.2rem 0.6rem; border-radius: 4px;
-    font-size: 0.7rem; font-weight: 700;
+    font-size: 0.75rem; font-weight: 700;
   }
-  .badge-legs { background: var(--yellow-dim); color: var(--yellow); }
-  .badge-ev-pos { background: var(--green-dim); color: var(--green); }
-  .badge-ev-neg { background: var(--red-dim); color: var(--red); }
+  .badge-legs { background: var(--badge-warn-bg); color: var(--badge-warn-text); }
+  .badge-ev-pos { background: var(--badge-pos-bg); color: var(--badge-pos-text); }
+  .badge-ev-neg { background: var(--badge-neg-bg); color: var(--badge-neg-text); }
 
   .parlay-headline {
     font-size: 0.95rem; font-weight: 700;
@@ -147,7 +120,7 @@
 
   .parlay-numbers { display: flex; gap: 1.5rem; align-items: center; }
   .parlay-num { text-align: center; }
-  .parlay-num .n-label { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; }
+  .parlay-num .n-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; }
   .parlay-num .n-value { font-size: 1.1rem; font-weight: 700; }
 
   .parlay-body { display: none; padding: 0 1.25rem 1.25rem; }
@@ -162,28 +135,28 @@
   }
   .leg-row:last-child { border-bottom: none; }
   .leg-pick { font-weight: 700; }
-  .leg-vs { font-size: 0.7rem; color: var(--text-muted); }
+  .leg-vs { font-size: 0.75rem; color: var(--text-muted); }
   .leg-edge {
     padding: 0.15rem 0.5rem; border-radius: 4px;
-    font-size: 0.72rem; font-weight: 700; text-align: center;
+    font-size: 0.75rem; font-weight: 700; text-align: center;
   }
-  .edge-pos { background: var(--green-dim); color: var(--green); }
-  .edge-neg { background: var(--red-dim); color: var(--red); }
+  .edge-pos { background: var(--badge-pos-bg); color: var(--badge-pos-text); }
+  .edge-neg { background: var(--badge-neg-bg); color: var(--badge-neg-text); }
 
   .bet-box {
-    background: #1a1f2e; border-radius: 8px; padding: 1rem;
+    background: var(--surface-2); border-radius: 8px; padding: 1rem;
     margin-top: 0.75rem;
     display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 0.75rem;
   }
   .bet-item { text-align: center; }
-  .bet-item .b-label { font-size: 0.65rem; color: var(--text-muted); text-transform: uppercase; }
+  .bet-item .b-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; }
   .bet-item .b-value { font-size: 1.1rem; font-weight: 700; margin-top: 0.2rem; }
 
   /* Available Legs */
   .legs-table { width: 100%; border-collapse: collapse; }
   .legs-table th {
-    text-align: left; padding: 0.5rem 0.75rem; font-size: 0.7rem;
+    text-align: left; padding: 0.5rem 0.75rem; font-size: 0.75rem;
     color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;
     border-bottom: 1px solid var(--border);
   }
@@ -193,9 +166,10 @@
   }
   .table-container {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; overflow: hidden;
+    border-radius: 12px;
   }
-  .table-scroll { max-height: 400px; overflow-y: auto; }
+  .table-scroll { max-height: 400px; }
+  .illustrative { font-size: 0.75rem; color: var(--text-muted); width: 100%; }
 
   .loading-state { text-align: center; padding: 4rem 2rem; color: var(--text-muted); }
   .spinner {
@@ -206,7 +180,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .error-state {
     text-align: center; padding: 3rem; color: var(--red);
-    background: var(--card); border-radius: 12px; border: 1px solid var(--red-dim);
+    background: var(--card); border-radius: 12px; border: 1px solid var(--red);
   }
 
   @media (max-width: 640px) {
@@ -226,13 +200,13 @@
 <div class="header">
   <div class="header-inner">
     <div class="logo">
-      <div class="logo-icon" aria-hidden="true">$</div>
+      <div class="logo-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6a9 9 0 0 1 0 12.8M18.4 5.6a9 9 0 0 0 0 12.8"/></svg></div>
       <h1>Tennis<span>Predict</span> Parlays</h1>
     </div>
     <nav class="nav-links" aria-label="Pages">
       <a href="/">Predictions</a>
       <a href="/backtest">Backtest</a>
-      <a href="/parlays" class="active" aria-current="page">Parlays</a>
+      <a href="/parlays" aria-current="page">Parlays</a>
     </nav>
     <div class="controls">
       <div class="control-group">
@@ -249,14 +223,15 @@
 </div>
 
 <div class="main" id="main" role="main">
+  <p class="notice" role="note"><strong>Model estimates, not advice.</strong> Stakes and payouts below are illustrations of the maths, not recommendations.</p>
   <div class="strategy-box">
     <h3>Parlay Strategy Guide</h3>
     <p>Parlays multiply odds but compound the vig. The market is efficient — no individual tennis bet has a true edge after vig. But you can minimize the house take by using the best available odds per sportsbook, favoring high-probability picks, and keeping parlays short.</p>
     <div class="strategy-rules">
-      <div class="rule"><span class="rule-icon" style="color:var(--green)">&#10003;</span> Best available odds across 30+ sportsbooks</div>
-      <div class="rule"><span class="rule-icon" style="color:var(--green)">&#10003;</span> Keep it to 2-3 legs (vig compounds fast)</div>
-      <div class="rule"><span class="rule-icon" style="color:var(--green)">&#10003;</span> Conservative bet sizing (max 5% of bankroll)</div>
-      <div class="rule"><span class="rule-icon" style="color:var(--red)">&#10007;</span> No bet is guaranteed — manage your risk</div>
+      <div class="rule"><span class="rule-icon" style="color:var(--green)" aria-hidden="true">&#10003;</span> Best available odds across multiple sportsbooks</div>
+      <div class="rule"><span class="rule-icon" style="color:var(--green)" aria-hidden="true">&#10003;</span> Keep it to 2-3 legs (vig compounds fast)</div>
+      <div class="rule"><span class="rule-icon" style="color:var(--green)" aria-hidden="true">&#10003;</span> Conservative bet sizing (max 5% of bankroll)</div>
+      <div class="rule"><span class="rule-icon" style="color:var(--red)" aria-hidden="true">&#10007;</span> No bet is guaranteed — manage your risk</div>
     </div>
   </div>
 
@@ -280,13 +255,13 @@ function formatTime(iso) {
   return d.toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
 }
 
-function renderParlay(p, idx) {
+function renderParlay(p, idx, sectionKey) {
   const picks = p.legs.map(l => esc(String(l.pick).split(' ').pop())).join(' + ');
   const evBadge = p.ev_pct >= 0
-    ? `<span class="parlay-badge badge-ev-pos">EV +${p.ev_pct}%</span>`
-    : `<span class="parlay-badge badge-ev-neg">EV ${p.ev_pct}%</span>`;
+    ? `<span class="parlay-badge badge-ev-pos">EV +${esc(p.ev_pct)}%</span>`
+    : `<span class="parlay-badge badge-ev-neg">EV ${esc(p.ev_pct)}%</span>`;
 
-  let legsHtml = `<div class="leg-row" style="font-weight:600;color:var(--text-muted);font-size:0.7rem;border-bottom:1px solid var(--border)">
+  let legsHtml = `<div class="leg-row" style="font-weight:600;color:var(--text-muted);font-size: 0.75rem;border-bottom:1px solid var(--border)">
     <div>PICK</div><div>MODEL %</div><div>BOOK %</div><div>BEST ODDS</div><div>VIG</div>
   </div>`;
   for (const leg of p.legs) {
@@ -295,59 +270,62 @@ function renderParlay(p, idx) {
         <div>
           <div class="leg-pick">${esc(leg.pick)}</div>
           <div class="leg-vs">vs ${esc(leg.opponent)} &middot; ${esc(leg.league)} &middot; ${formatTime(leg.starts_at)}</div>
-          <div style="font-size:0.65rem;color:var(--text-muted);margin-top:0.15rem">Best @ ${esc(leg.best_book)}</div>
+          <div style="font-size: 0.75rem;color:var(--text-muted);margin-top:0.15rem">Best @ ${esc(leg.best_book)}</div>
         </div>
-        <div style="color:var(--green)">${leg.model_prob}%</div>
-        <div style="color:var(--text-muted)">${leg.book_implied}%</div>
-        <div><strong>${leg.book_odds}</strong></div>
-        <div><span class="leg-edge edge-neg">${leg.vig}% vig</span></div>
+        <div style="color:var(--green)">${esc(leg.model_prob)}%</div>
+        <div style="color:var(--text-muted)">${esc(leg.book_implied)}%</div>
+        <div><strong>${esc(leg.book_odds)}</strong></div>
+        <div><span class="leg-edge edge-neg">${esc(leg.vig)}% vig</span></div>
       </div>`;
   }
 
+  const bodyId = `parlay-${idx}-${String(sectionKey).replace(/[^\w-]/g, '_')}`;
   return `
-    <div class="parlay-card ${p.ev_pct >= 0 ? 'positive-ev' : 'negative-ev'}" onclick="this.classList.toggle('expanded')">
+    <div class="parlay-card ${p.ev_pct >= 0 ? 'positive-ev' : 'negative-ev'}">
       <div class="parlay-header">
         <div class="parlay-title">
-          <span class="parlay-badge badge-legs">${p.num_legs}-LEG</span>
+          <span class="parlay-badge badge-legs">${esc(p.num_legs)}-LEG</span>
           ${evBadge}
           <div>
             <div class="parlay-headline">${picks}</div>
-            <div class="parlay-sub">Model estimate: ${p.true_prob}% &middot; Odds: ${p.parlay_odds} (${p.decimal_odds}x)</div>
+            <div class="parlay-sub">Model estimate: ${esc(p.true_prob)}% &middot; Odds: ${esc(p.parlay_odds)} (${esc(p.decimal_odds)}x)</div>
           </div>
         </div>
         <div class="parlay-numbers">
           <div class="parlay-num">
-            <div class="n-label">Example stake</div>
-            <div class="n-value orange">$${p.suggested_bet}</div>
+            <div class="n-label">Illustrative stake</div>
+            <div class="n-value">$${esc(p.suggested_bet)}</div>
           </div>
           <div class="parlay-num">
             <div class="n-label">Payout if all win</div>
-            <div class="n-value green">$${p.potential_payout}</div>
+            <div class="n-value">$${esc(p.potential_payout)}</div>
           </div>
           <div class="parlay-num">
             <div class="n-label">Profit if all win</div>
-            <div class="n-value green">+$${p.potential_profit}</div>
+            <div class="n-value">+$${esc(p.potential_profit)}</div>
           </div>
+          <button type="button" class="details-toggle" aria-expanded="false" aria-controls="${bodyId}">Odds details</button>
         </div>
+        <div class="illustrative">Illustrative only, not betting advice.</div>
       </div>
-      <div class="parlay-body">
+      <div class="parlay-body" id="${bodyId}">
         ${legsHtml}
         <div class="bet-box">
-          <div class="bet-item"><div class="b-label">Combined Odds</div><div class="b-value">${p.parlay_odds} (${p.decimal_odds}x)</div></div>
-          <div class="bet-item"><div class="b-label">Model estimate (all legs)</div><div class="b-value green">${p.true_prob}%</div></div>
-          <div class="bet-item"><div class="b-label">Book Implied</div><div class="b-value" style="color:var(--text-muted)">${p.implied_prob}%</div></div>
-          <div class="bet-item"><div class="b-label">Total Vig</div><div class="b-value red">${p.total_vig}%</div></div>
-          <div class="bet-item"><div class="b-label">EV per $1</div><div class="b-value ${p.ev_pct >= 0 ? 'green' : 'red'}">${p.ev_pct >= 0 ? '+' : ''}${p.ev_pct}%</div></div>
-          <div class="bet-item"><div class="b-label">Avg Leg Prob</div><div class="b-value">${p.avg_leg_prob}%</div></div>
+          <div class="bet-item"><div class="b-label">Combined Odds</div><div class="b-value">${esc(p.parlay_odds)} (${esc(p.decimal_odds)}x)</div></div>
+          <div class="bet-item"><div class="b-label">Model estimate (all legs)</div><div class="b-value green">${esc(p.true_prob)}%</div></div>
+          <div class="bet-item"><div class="b-label">Book Implied</div><div class="b-value" style="color:var(--text-muted)">${esc(p.implied_prob)}%</div></div>
+          <div class="bet-item"><div class="b-label">Total Vig</div><div class="b-value red">${esc(p.total_vig)}%</div></div>
+          <div class="bet-item"><div class="b-label">EV per $1</div><div class="b-value ${p.ev_pct >= 0 ? 'green' : 'red'}">${p.ev_pct >= 0 ? '+' : ''}${esc(p.ev_pct)}%</div></div>
+          <div class="bet-item"><div class="b-label">Avg Leg Prob</div><div class="b-value">${esc(p.avg_leg_prob)}%</div></div>
         </div>
       </div>
     </div>`;
 }
 
-function renderSection(title, parlays, emptyMsg) {
+function renderSection(title, parlays, emptyMsg, sectionKey) {
   if (!parlays || parlays.length === 0) return `<div style="color:var(--text-muted);font-size:0.85rem;margin-bottom:1rem">${emptyMsg}</div>`;
   let html = `<div class="section-title">${title}</div><div class="parlays-grid">`;
-  for (let i = 0; i < parlays.length; i++) html += renderParlay(parlays[i], i);
+  for (let i = 0; i < parlays.length; i++) html += renderParlay(parlays[i], i, sectionKey);
   html += `</div>`;
   return html;
 }
@@ -363,9 +341,9 @@ function renderParlays(data) {
   // Stats
   html += `
     <div class="stats-bar">
-      <div class="stat-card"><div class="label">Matches</div><div class="value blue">${data.total_legs}</div></div>
-      <div class="stat-card"><div class="label">Combos</div><div class="value orange">${data.stats.total_combos.toLocaleString()}</div></div>
-      <div class="stat-card"><div class="label">Bankroll</div><div class="value green">$${data.bankroll}</div></div>
+      <div class="stat-card"><div class="label">Matches</div><div class="value blue">${esc(data.total_legs)}</div></div>
+      <div class="stat-card"><div class="label">Combos</div><div class="value orange">${esc(data.stats.total_combos.toLocaleString())}</div></div>
+      <div class="stat-card"><div class="label">Bankroll</div><div class="value">$${esc(data.bankroll)}</div></div>
       <div class="stat-card"><div class="label">Best EV (model estimate)</div><div class="value ${data.stats.best_ev >= 0 ? 'green' : 'yellow'}">${(data.stats.best_ev * 100).toFixed(1)}%</div></div>
     </div>
   `;
@@ -374,7 +352,8 @@ function renderParlays(data) {
   html += renderSection(
     'Conservative &mdash; Highest Win Probability',
     data.conservative,
-    'No conservative parlays found.'
+    'No conservative parlays found.',
+    'conservative'
   );
 
   html += '<div style="margin-top:1.5rem"></div>';
@@ -382,7 +361,8 @@ function renderParlays(data) {
   html += renderSection(
     'Balanced &mdash; Best Risk/Reward (Least Vig)',
     data.balanced,
-    'No balanced parlays found.'
+    'No balanced parlays found.',
+    'balanced'
   );
 
   html += '<div style="margin-top:1.5rem"></div>';
@@ -390,13 +370,14 @@ function renderParlays(data) {
   html += renderSection(
     'Aggressive &mdash; Highest Payout Potential',
     data.aggressive,
-    'No aggressive parlays found.'
+    'No aggressive parlays found.',
+    'aggressive'
   );
 
   // Top Overall
   if (data.top_parlays && data.top_parlays.length > 0) {
     html += '<div style="margin-top:1.5rem"></div>';
-    html += renderSection('All Top Picks (Ranked)', data.top_parlays, '');
+    html += renderSection('All Top Picks (Ranked)', data.top_parlays, '', 'top');
   }
 
   // Available Legs
@@ -408,7 +389,7 @@ function renderParlays(data) {
           <div class="table-scroll">
             <table class="legs-table">
               <thead><tr>
-                <th>Pick</th>
+                <th class="sticky-col">Pick</th>
                 <th>vs</th>
                 <th>League</th>
                 <th>Model Prob</th>
@@ -422,14 +403,14 @@ function renderParlays(data) {
     for (const leg of data.viable_legs) {
       const edgeClass = leg.edge > 0 ? 'green' : 'red';
       html += `<tr>
-        <td style="font-weight:700">${esc(leg.pick)}</td>
+        <td class="sticky-col" style="font-weight:700">${esc(leg.pick)}</td>
         <td style="color:var(--text-muted)">${esc(leg.opponent)}</td>
         <td>${esc(leg.league)}</td>
-        <td>${leg.model_prob}%</td>
-        <td style="color:var(--text-muted)">${leg.book_implied}%</td>
-        <td><strong>${leg.book_odds}</strong></td>
-        <td class="${edgeClass}" style="font-weight:700">${leg.edge > 0 ? '+' : ''}${leg.edge}%</td>
-        <td>${leg.confidence}%</td>
+        <td>${esc(leg.model_prob)}%</td>
+        <td style="color:var(--text-muted)">${esc(leg.book_implied)}%</td>
+        <td><strong>${esc(leg.book_odds)}</strong></td>
+        <td class="${edgeClass}" style="font-weight:700">${leg.edge > 0 ? '+' : ''}${esc(leg.edge)}%</td>
+        <td>${esc(leg.confidence)}%</td>
       </tr>`;
     }
     html += `</tbody></table></div></div></div>`;
@@ -446,12 +427,11 @@ async function loadParlays() {
   content.innerHTML = `<div class="loading-state"><div class="spinner"></div><div>Finding best parlays...</div></div>`;
 
   try {
-    const resp = await fetch(`/api/parlays?bankroll=${bankroll}&max_legs=${maxLegs}`);
-    const data = await resp.json();
+    const data = await fetchJSON(`/api/parlays?bankroll=${encodeURIComponent(bankroll)}&max_legs=${encodeURIComponent(maxLegs)}`);
     if (!data.success) throw new Error(data.error || 'Failed');
     renderParlays(data);
   } catch (err) {
-    content.innerHTML = `<div class="error-state" role="alert">Could not build parlays: ${esc(err.message)}. <button type="button" class="go-btn" onclick="loadParlays()">Try again</button></div>`;
+    content.innerHTML = `<div class="error-state" role="alert">Could not build parlays: ${esc(err.message)} <button type="button" class="go-btn" onclick="loadParlays()">Try again</button></div>`;
   }
 }
 
