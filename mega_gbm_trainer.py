@@ -19,6 +19,7 @@ import warnings
 
 import numpy as np
 from sklearn.metrics import accuracy_score, log_loss
+from splits import temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -68,23 +69,11 @@ def _load_data():
 
 
 def _temporal_val_split(train_X, train_y, train_meta, val_frac=0.10):
-    """Split training data into train / validation by temporal order.
-
-    Uses dates from train_meta to keep the last *val_frac* of matches
-    (by date) as a held-out validation set.
-    """
-    dates = [m.get("date", "") for m in train_meta]
-    n = len(dates)
-    sorted_idx = sorted(range(n), key=lambda i: dates[i])
-
-    split_point = int(n * (1.0 - val_frac))
-    train_idx = sorted_idx[:split_point]
-    val_idx = sorted_idx[split_point:]
-
-    return (
-        train_X[train_idx], train_y[train_idx],
-        train_X[val_idx], train_y[val_idx],
-    )
+    """Latest ~val_frac of training rows (by date, whole days) are validation."""
+    tr_idx, va_idx = temporal_validation_split(
+        [m.get("date", "") for m in train_meta], val_frac)
+    return (train_X[tr_idx], train_y[tr_idx],
+            train_X[va_idx], train_y[va_idx])
 
 
 # ---------------------------------------------------------------------------

@@ -29,6 +29,8 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from splits import seed_everything, temporal_validation_split
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(BASE_DIR, "model")
 
@@ -418,6 +420,7 @@ def _build_player_sequences(store, player_to_idx, meta_list, labels,
 
 def train():
     """Train the Mega Deep LSTM model."""
+    seed_everything()
     print("=" * 60)
     print("MEGA DEEP LSTM TRAINER")
     print("=" * 60)
@@ -510,14 +513,21 @@ def train():
     # ------------------------------------------------------------------
     print("Building data loaders...")
 
-    train_dataset = TensorDataset(
-        torch.FloatTensor(tr_home_seq),
-        torch.FloatTensor(tr_away_seq),
-        torch.LongTensor(tr_home_idx),
-        torch.LongTensor(tr_away_idx),
-        torch.FloatTensor(train_X_norm),
-        torch.FloatTensor(train_y),
-    )
+    # Checkpoint selection uses the latest ~10% of training dates, never the test set.
+    fit_idx, val_idx = temporal_validation_split([m["date"] for m in train_meta])
+
+    def _subset(idx):
+        return TensorDataset(
+            torch.FloatTensor(tr_home_seq[idx]),
+            torch.FloatTensor(tr_away_seq[idx]),
+            torch.LongTensor(tr_home_idx[idx]),
+            torch.LongTensor(tr_away_idx[idx]),
+            torch.FloatTensor(train_X_norm[idx]),
+            torch.FloatTensor(train_y[idx]),
+        )
+
+    train_dataset = _subset(fit_idx)
+    val_loader = DataLoader(_subset(val_idx), batch_size=128, shuffle=False)
     test_dataset = TensorDataset(
         torch.FloatTensor(te_home_seq),
         torch.FloatTensor(te_away_seq),
@@ -605,7 +615,7 @@ def train():
             total = 0
 
             with torch.no_grad():
-                for batch in test_loader:
+                for batch in val_loader:
                     h_seq, a_seq, h_idx, a_idx, feats, labs = [b.to(device) for b in batch]
                     pred = model(h_seq, a_seq, h_idx, a_idx, feats).squeeze()
                     predicted = (pred > 0.5).float()
@@ -617,7 +627,7 @@ def train():
             lr = scheduler.get_last_lr()[0]
 
             print(f"  Epoch {epoch + 1:3d} | Loss: {avg_loss:.4f} | "
-                  f"Test acc: {acc * 100:.1f}% ({correct}/{total}) | "
+                  f"Val acc: {acc * 100:.1f}% ({correct}/{total}) | "
                   f"LR: {lr:.6f}")
 
             if acc > best_acc:
@@ -659,7 +669,7 @@ def train():
 
     acc = correct / total * 100 if total else 0
     print(f"Test accuracy: {acc:.1f}% ({correct}/{total})")
-    print(f"Best accuracy: {best_acc * 100:.1f}%")
+    print(f"Best validation accuracy: {best_acc * 100:.1f}%")
 
     # Calibration
     probs = np.array(all_probs)
@@ -703,13 +713,13 @@ def train():
             "match_features": NUM_MATCH_FEATURES,
             "sequence_length": SEQUENCE_LENGTH,
             "lstm_input_size": LSTM_INPUT_SIZE,
-            "best_acc": best_acc,
+            "best_val_acc": best_acc,
         }, f, protocol=pickle.HIGHEST_PROTOCOL)
 
     print(f"\nModel saved to {model_path}")
     print(f"Params saved to {params_path}")
     print(f"  Players: {num_players}")
-    print(f"  Best test accuracy: {best_acc * 100:.1f}%")
+    print(f"  Best validation accuracy: {best_acc * 100:.1f}%")
 
     return model
 
