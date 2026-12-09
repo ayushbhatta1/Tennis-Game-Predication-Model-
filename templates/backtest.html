@@ -532,81 +532,27 @@ document.querySelectorAll('#periodPills .pill').forEach(btn => {
 
 function pct(n) { return n + '%'; }
 
-function gradeModel(accuracy, calibration, valueROI) {
-  let score = 0;
-  if (accuracy >= 70) score += 3;
-  else if (accuracy >= 65) score += 2;
-  else if (accuracy >= 60) score += 1;
-
-  // Check calibration - are predicted %s close to actual %s?
-  let calError = 0;
-  let calCount = 0;
-  for (const [range, data] of Object.entries(calibration)) {
-    if (data.total > 0) {
-      calError += Math.abs(data.avg_predicted_pct - data.actual_pct);
-      calCount++;
-    }
-  }
-  const avgCalError = calCount > 0 ? calError / calCount : 50;
-  if (avgCalError < 5) score += 3;
-  else if (avgCalError < 10) score += 2;
-  else if (avgCalError < 15) score += 1;
-
-  if (valueROI > 5) score += 2;
-  else if (valueROI > 0) score += 1;
-
-  const grades = ['F', 'D', 'D+', 'C', 'C+', 'B', 'B+', 'A', 'A+'];
-  const grade = grades[Math.min(score, grades.length - 1)];
-  const colors = { 'A+': 'green', 'A': 'green', 'B+': 'green', 'B': 'blue', 'C+': 'yellow', 'C': 'yellow', 'D+': 'red', 'D': 'red', 'F': 'red' };
-  return { grade, color: colors[grade] || 'text-dim' };
+function escapeText(value) {
+  const span = document.createElement('span');
+  span.textContent = String(value ?? '');
+  return span.innerHTML;
 }
 
 function renderBacktest(data) {
   const s = data.summary;
-  const hasOpening = s.matches_with_opening_odds > 0;
-  const trueAcc = hasOpening ? s.opening_odds_accuracy : s.accuracy;
-  const g = gradeModel(trueAcc, data.calibration, s.value_roi);
-
-  let html = '';
-
-  // Verdict - use opening odds accuracy as the real grade
-  html += `
-    <div class="verdict">
-      <div class="grade ${g.color}">${g.grade}</div>
-      <div class="grade-label">Model Grade &mdash; ${s.date_range} &mdash; ${s.total_matches.toLocaleString()} matches analyzed</div>
-    </div>
-  `;
-
-  // Data quality notice
-  if (hasOpening && s.matches_with_opening_odds < s.total_matches) {
-    const closingCount = s.total_matches - s.matches_with_opening_odds;
-    html += `
-      <div style="background:#1e1b4b;border:1px solid #3730a3;border-radius:10px;padding:1rem 1.25rem;margin-bottom:1.5rem;font-size:0.8rem;color:var(--text-dim);line-height:1.5">
-        <strong style="color:var(--purple)">Data Quality Note:</strong>
-        Only <strong>${s.matches_with_opening_odds.toLocaleString()}</strong> matches have true pre-match opening odds (the honest test).
-        The remaining <strong>${closingCount.toLocaleString()}</strong> use closing odds which are influenced by live betting and inflate accuracy.
-        The <strong style="color:var(--green)">${s.opening_odds_accuracy}%</strong> accuracy on opening odds is the real model performance.
-      </div>
-    `;
+  if (!s.total_matches) {
+    document.getElementById('content').textContent =
+      'No settled matches with opening odds were available for this period.';
+    return;
   }
-
+  let html = '';
   // Hero stats
   html += `
     <div class="hero-stats">
       <div class="hero-card" style="border-color:var(--green)">
-        <div class="label">True Accuracy (Pre-Match Odds)</div>
-        <div class="value ${trueAcc >= 60 ? 'green' : 'red'}">${trueAcc}%</div>
-        <div class="sub">${hasOpening ? s.matches_with_opening_odds.toLocaleString() + ' matches with opening odds' : s.correct.toLocaleString() + ' / ' + s.total_matches.toLocaleString()}</div>
-      </div>
-      <div class="hero-card">
-        <div class="label">Total Matches</div>
-        <div class="value blue">${s.total_matches.toLocaleString()}</div>
-        <div class="sub">${s.date_range}</div>
-      </div>
-      <div class="hero-card">
-        <div class="label">Overall Accuracy</div>
-        <div class="value" style="color:var(--text-dim)">${s.accuracy}%</div>
-        <div class="sub">${s.correct.toLocaleString()} / ${s.total_matches.toLocaleString()} (includes closing odds)</div>
+        <div class="label">Opening-odds model accuracy</div>
+        <div class="value">${s.opening_odds_accuracy}%</div>
+        <div class="sub">${s.correct.toLocaleString()} correct in ${s.total_matches.toLocaleString()} settled matches</div>
       </div>
       <div class="hero-card">
         <div class="label">Value Bets</div>
@@ -630,8 +576,8 @@ function renderBacktest(data) {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1rem">
           <div class="hero-card" style="border-color:var(--green)">
             <div class="label">Odds Model (Opening Odds)</div>
-            <div class="value green">${s.opening_odds_accuracy}%</div>
-            <div class="sub">${s.matches_with_opening_odds.toLocaleString()} matches</div>
+            <div class="value green">${(100 * data.nn_baseline_correct / nn.total).toFixed(1)}%</div>
+            <div class="sub">${nn.total.toLocaleString()} paired matches</div>
           </div>
           <div class="hero-card" style="border-color:#8b5cf6">
             <div class="label">Neural Network (Opening Odds)</div>
@@ -641,52 +587,6 @@ function renderBacktest(data) {
         </div>
     `;
 
-    // NN Calibration side-by-side
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">`;
-
-    // Odds calibration
-    html += `<div><div style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;margin-bottom:0.5rem;font-weight:600">Odds Model Calibration</div>`;
-    for (const [range, d] of Object.entries(data.calibration)) {
-      if (d.total === 0) continue;
-      html += `<div class="cal-card" style="margin-bottom:0.4rem">
-        <div class="range">${range}%</div>
-        <div class="cal-bar-container"><div class="cal-bar-predicted" style="width:${d.avg_predicted_pct}%"></div><div class="cal-bar-actual" style="width:${d.actual_pct}%"></div></div>
-        <div class="cal-labels"><span class="predicted">Pred: ${d.avg_predicted_pct}%</span><span class="actual">Actual: ${d.actual_pct}%</span></div>
-        <div class="cal-count">${d.total}</div>
-      </div>`;
-    }
-    html += `</div>`;
-
-    // NN calibration
-    html += `<div><div style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;margin-bottom:0.5rem;font-weight:600">Neural Net Calibration</div>`;
-    for (const [range, d] of Object.entries(nn.calibration)) {
-      if (d.total === 0) continue;
-      html += `<div class="cal-card" style="margin-bottom:0.4rem">
-        <div class="range">${range}%</div>
-        <div class="cal-bar-container"><div class="cal-bar-predicted" style="width:${d.avg_predicted_pct}%;background:rgba(139,92,246,0.3);border-color:#8b5cf6"></div><div class="cal-bar-actual" style="width:${d.actual_pct}%"></div></div>
-        <div class="cal-labels"><span style="color:#8b5cf6">Pred: ${d.avg_predicted_pct}%</span><span class="actual">Actual: ${d.actual_pct}%</span></div>
-        <div class="cal-count">${d.total}</div>
-      </div>`;
-    }
-    html += `</div></div>`;
-
-    // NN monthly accuracy overlay
-    if (nn.monthly && nn.monthly.length > 1 && data.monthly_accuracy && data.monthly_accuracy.length > 1) {
-      html += `<div style="margin-top:1rem;font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;margin-bottom:0.5rem">Monthly: Odds (green) vs NN (purple)</div>`;
-      html += `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:0.4rem">`;
-      const nnMap = {};
-      for (const m of nn.monthly) nnMap[m.month] = m;
-      for (const m of data.monthly_accuracy) {
-        const nm = nnMap[m.month];
-        html += `<div style="background:var(--card);border:1px solid var(--border);border-radius:6px;padding:0.5rem;text-align:center;font-size:0.75rem">
-          <div style="color:var(--text-muted)">${m.month}</div>
-          <div><span class="green">${m.accuracy}%</span> ${nm ? `<span style="color:#8b5cf6">${nm.accuracy}%</span>` : ''}</div>
-          <div style="color:var(--text-muted);font-size:0.65rem">${m.total} matches</div>
-        </div>`;
-      }
-      html += `</div>`;
-    }
-
     html += `</div>`;
   }
 
@@ -695,20 +595,15 @@ function renderBacktest(data) {
   if (mega && mega.available) {
     html += `
       <div class="section">
-        <div class="section-title">Mega Ensemble Model</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.75rem;margin-bottom:1rem">
-          <div class="hero-card" style="border-color:var(--green)">
-            <div class="label">Odds Model</div>
-            <div class="value green">${s.opening_odds_accuracy}%</div>
-            <div class="sub">${s.matches_with_opening_odds.toLocaleString()} matches</div>
-          </div>
-          <div class="hero-card" style="border-color:#8b5cf6">
-            <div class="label">Neural Network</div>
-            <div class="value purple">${nn && nn.available ? nn.accuracy : 'N/A'}%</div>
-            <div class="sub">${nn && nn.available ? nn.total.toLocaleString() : '0'} matches</div>
+        <div class="section-title">Mega model replay</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0.75rem">
+          <div class="hero-card">
+            <div class="label">Odds model on the same matches</div>
+            <div class="value">${(100 * data.mega_baseline_correct / mega.total).toFixed(1)}%</div>
+            <div class="sub">${mega.total.toLocaleString()} paired matches</div>
           </div>
           <div class="hero-card" style="border-color:var(--blue)">
-            <div class="label">Mega Ensemble</div>
+            <div class="label">Mega model</div>
             <div class="value blue">${mega.accuracy}%</div>
             <div class="sub">${mega.total.toLocaleString()} matches</div>
           </div>
@@ -724,7 +619,7 @@ function renderBacktest(data) {
       const color = ys.accuracy >= 68 ? 'green' : ys.accuracy >= 62 ? 'yellow' : 'red';
       html += `
         <div class="year-card">
-          <div class="year">${year}</div>
+          <div class="year">${escapeText(year)}</div>
           <div class="acc ${color}">${ys.accuracy}%</div>
           <div class="count">${ys.correct} / ${ys.total} matches</div>
         </div>
@@ -749,9 +644,9 @@ function renderBacktest(data) {
       html += `
         <div class="chart-bar-wrap">
           <div class="chart-bar" style="height:${barH}%;background:${color}">
-            <div class="tooltip">${m.month}: ${m.accuracy}% (${m.total} matches)</div>
+            <div class="tooltip">${escapeText(m.month)}: ${m.accuracy}% (${m.total} matches)</div>
           </div>
-          <span class="chart-label">${label}</span>
+          <span class="chart-label">${escapeText(label)}</span>
         </div>
       `;
     }
@@ -766,7 +661,7 @@ function renderBacktest(data) {
       if (ls.total === 0) continue;
       html += `
         <div class="league-card">
-          <div class="league-name ${lgColors[lg] || ''}">${lg}</div>
+          <div class="league-name ${lgColors[lg] || ''}">${escapeText(lg)}</div>
           <div class="league-acc ${lgColors[lg] || ''}">${ls.accuracy}%</div>
           <div class="league-count">${ls.correct} / ${ls.total} matches</div>
         </div>
@@ -813,16 +708,16 @@ function renderBacktest(data) {
 
   // Value Bets Results
   if (data.value_bets && data.value_bets.length > 0) {
-    html += `<div class="section"><div class="section-title">Value Bet Results (Top 50)</div><div class="table-container"><div class="table-scroll"><table class="results-table">`;
+    html += `<div class="section"><div class="section-title">Value bet results (up to 50)</div><div class="table-container"><div class="table-scroll"><table class="results-table">`;
     html += `<thead><tr><th>Match</th><th>Book</th><th>Player</th><th>Odds</th><th>Edge</th><th>Result</th><th>P/L</th></tr></thead><tbody>`;
     for (const vb of data.value_bets) {
       const wonClass = vb.won ? 'profit-positive' : 'profit-negative';
       const badge = vb.won ? '<span class="result-badge result-correct">WON</span>' : '<span class="result-badge result-wrong">LOST</span>';
       html += `<tr>
-        <td style="color:var(--text-dim)">${vb.match}</td>
-        <td style="text-transform:capitalize">${vb.bookmaker}</td>
-        <td>${vb.player}</td>
-        <td>${vb.odds}</td>
+        <td style="color:var(--text-dim)">${escapeText(vb.match)}</td>
+        <td style="text-transform:capitalize">${escapeText(vb.bookmaker)}</td>
+        <td>${escapeText(vb.player)}</td>
+        <td>${escapeText(vb.odds)}</td>
         <td><span style="color:var(--yellow)">+${vb.edge}%</span></td>
         <td>${badge}</td>
         <td class="${wonClass}">${vb.profit > 0 ? '+' : ''}${vb.profit}u</td>
@@ -919,11 +814,11 @@ function renderMatchPage() {
         : '<span style="color:var(--text-muted);font-size:0.7rem">-</span>';
     rows += `<tr>
       <td style="color:var(--text-muted)">${date}</td>
-      <td><span style="font-size:0.7rem;padding:0.15rem 0.4rem;background:${m.league==='ATP'?'var(--green-dim)':'#312e81'};color:${m.league==='ATP'?'var(--green)':'var(--purple)'};border-radius:3px;font-weight:600">${m.league}</span></td>
-      <td>${m.home} vs ${m.away}</td>
-      <td style="font-weight:600">${m.predicted_winner}</td>
+      <td><span style="font-size:0.7rem;padding:0.15rem 0.4rem;background:${m.league==='ATP'?'var(--green-dim)':'#312e81'};color:${m.league==='ATP'?'var(--green)':'var(--purple)'};border-radius:3px;font-weight:600">${escapeText(m.league)}</span></td>
+      <td>${escapeText(m.home)} vs ${escapeText(m.away)}</td>
+      <td style="font-weight:600">${escapeText(m.predicted_winner)}</td>
       <td>${m.predicted_prob}%</td>
-      <td style="font-weight:600;color:${m.correct ? 'var(--green)' : 'var(--red)'}">${m.actual_winner}</td>
+      <td style="font-weight:600;color:${m.correct ? 'var(--green)' : 'var(--red)'}">${escapeText(m.actual_winner)}</td>
       <td>${badge}</td>
       <td>${nnBadge}</td>
     </tr>`;
@@ -957,7 +852,7 @@ async function loadBacktest() {
     if (!data.success) throw new Error(data.error || 'Backtest failed');
     renderBacktest(data);
   } catch (err) {
-    content.innerHTML = `<div class="error-state">Backtest failed: ${err.message}</div>`;
+    content.textContent = `Backtest failed: ${err.message}`;
   }
 }
 

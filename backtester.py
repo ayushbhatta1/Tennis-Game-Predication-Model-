@@ -8,6 +8,7 @@ and generates comprehensive performance metrics.
 
 import os
 import json
+import tempfile
 import time
 from datetime import datetime, timezone, timedelta
 from dateutil.relativedelta import relativedelta
@@ -78,8 +79,9 @@ def fetch_month_events(year, month, max_pages=60):
     now = datetime.now(timezone.utc)
     is_current_month = (year == now.year and month == now.month)
 
+    offline = not API_KEY or API_KEY.strip() == "API_ key"
     if os.path.exists(cache_file):
-        if is_current_month:
+        if is_current_month and not offline:
             # Current month: re-fetch if cache is older than 1 hour
             cache_age = time.time() - os.path.getmtime(cache_file)
             if cache_age < 3600:
@@ -89,6 +91,9 @@ def fetch_month_events(year, month, max_pages=60):
             # Past months: cache is permanent
             with open(cache_file) as f:
                 return json.load(f)
+
+    if offline:
+        return []
 
     starts_after = f"{year}-{month:02d}-01T00:00:00.000Z"
     if month == 12:
@@ -111,18 +116,14 @@ def fetch_month_events(year, month, max_pages=60):
         if cursor:
             params["cursor"] = cursor
 
-        try:
-            resp = requests.get(
-                f"{API_BASE}/events", headers=HEADERS, params=params, timeout=20
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception:
-            break
-
-        events = data.get("data", [])
-        if not events:
-            break
+        resp = requests.get(
+            f"{API_BASE}/events", headers=HEADERS, params=params, timeout=20
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        events = data["data"]
+        if not isinstance(events, list):
+            raise ValueError("Invalid monthly event response")
 
         for e in events:
             status = e.get("status", {})
@@ -140,10 +141,18 @@ def fetch_month_events(year, month, max_pages=60):
 
         page += 1
         time.sleep(0.25)
+    else:
+        raise ValueError(f"Page limit reached before the end of {year}-{month:02d}")
 
-    # Cache to disk
-    with open(cache_file, "w") as f:
-        json.dump(all_events, f)
+    with tempfile.NamedTemporaryFile(mode="w", dir=CACHE_DIR, delete=False) as f:
+        temp_path = f.name
+    try:
+        with open(temp_path, "w") as f:
+            json.dump(all_events, f)
+        os.replace(temp_path, cache_file)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
 
     return all_events
 
@@ -207,6 +216,8 @@ def analyze_events(events):
     for bucket in ["50-60", "60-70", "70-80", "80-90", "90-100"]:
         nn_calibration[bucket] = {"predicted": 0, "correct": 0, "total": 0}
     nn_monthly = {}
+    nn_baseline_correct = 0
+    mega_baseline_correct = 0
     ml_in_sample_skipped = 0  # matches before MODEL_TRAIN_CUTOFF (not scored for NN/mega)
 
     calibration = {}
@@ -233,13 +244,13 @@ def analyze_events(events):
     value_profit = 0.0
     value_wins = 0
 
+    seen_ids = set()
     for event in events:
-        # Determine if opening odds are available
-        odds_obj = event.get("odds", {})
-        hml = odds_obj.get("points-home-game-ml-home", {})
-        has_opening = bool(hml.get("openFairOdds"))
-
-        prediction = calculate_prediction(event, use_opening=has_opening)
+        status = event.get("status", {})
+        if not status.get("completed") or status.get("cancelled"):
+            continue
+        # Historical events need a usable opening moneyline on both sides.
+        prediction = calculate_prediction(event, use_opening=True)
         if not prediction["has_odds"]:
             continue
 
@@ -248,7 +259,16 @@ def analyze_events(events):
             continue
 
         event_date = (event.get("status", {}).get("startsAt") or "")[:10]
-        out_of_sample = bool(event_date) and event_date >= MODEL_TRAIN_CUTOFF
+        try:
+            match_day = datetime.strptime(event_date, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        event_id = event.get("eventID")
+        if event_id:
+            if event_id in seen_ids:
+                continue
+            seen_ids.add(event_id)
+        out_of_sample = match_day.isoformat() >= MODEL_TRAIN_CUTOFF
         if not out_of_sample and (has_nn or has_mega):
             ml_in_sample_skipped += 1
 
@@ -261,28 +281,27 @@ def analyze_events(events):
         if is_correct:
             correct += 1
 
-        if has_opening:
-            total_with_opening += 1
-            if is_correct:
-                correct_with_opening += 1
+        total_with_opening += 1
+        if is_correct:
+            correct_with_opening += 1
 
         # NN prediction
         nn_pred = None
         nn_correct_flag = None
         if has_nn and out_of_sample:
-            nn_pred = nn_predict_event(event)
+            nn_pred = nn_predict_event(event, use_opening=True)
             if nn_pred:
                 nn_winner = nn_pred["nn_winner"]
                 nn_is_correct = nn_winner == actual_winner
                 nn_total += 1
+                nn_baseline_correct += int(is_correct)
                 if nn_is_correct:
                     nn_correct += 1
                 nn_correct_flag = nn_is_correct
 
-                if has_opening:
-                    nn_opening_total += 1
-                    if nn_is_correct:
-                        nn_opening_correct += 1
+                nn_opening_total += 1
+                if nn_is_correct:
+                    nn_opening_correct += 1
 
                 # NN calibration
                 nn_wp = max(nn_pred["nn_home_prob"], nn_pred["nn_away_prob"])
@@ -315,13 +334,14 @@ def analyze_events(events):
         mega_correct_flag = None
         if has_mega and mega_predict_match and out_of_sample:
             try:
-                mega_pred = mega_predict_match(event)
+                mega_pred = mega_predict_match(event, use_opening=True)
             except Exception:
                 pass
             if mega_pred:
                 mega_winner = mega_pred["mega_winner"]
                 mega_is_correct = mega_winner == actual_winner
                 mega_total += 1
+                mega_baseline_correct += int(is_correct)
                 if mega_is_correct:
                     mega_correct += 1
                 mega_correct_flag = mega_is_correct
@@ -359,7 +379,7 @@ def analyze_events(events):
                 prediction.update(nn_pred)
             if mega_pred:
                 prediction.update(mega_pred)
-            odds_data = extract_odds_data(event, use_opening=has_opening)
+            odds_data = extract_odds_data(event, use_opening=True)
             if odds_data:
                 prediction["value_bets"] = find_value_bets(
                     odds_data, prediction["home"]["win_prob"] / 100,
@@ -388,7 +408,7 @@ def analyze_events(events):
             "correct": is_correct,
             "confidence": confidence,
             "upset": not is_correct and winner_prob >= 60,
-            "has_opening_odds": has_opening,
+            "has_opening_odds": True,
             "nn_correct": nn_correct_flag,
             "nn_prob": max(nn_pred["nn_home_prob"], nn_pred["nn_away_prob"]) if nn_pred else None,
             "mega_correct": mega_correct_flag,
@@ -535,6 +555,8 @@ def analyze_events(events):
         "mega_stats": _build_model_stats(
             mega_total, mega_correct, mega_calibration, mega_monthly, has_mega
         ),
+        "nn_baseline_correct": nn_baseline_correct,
+        "mega_baseline_correct": mega_baseline_correct,
         "model_train_cutoff": MODEL_TRAIN_CUTOFF,
         "ml_in_sample_skipped": ml_in_sample_skipped,
     }
@@ -622,7 +644,7 @@ def run_backtest(starts_after, starts_before, max_pages=10, use_cache=True):
         events = fetch_month_events(year, month, max_pages=max_pages)
         # Filter to the requested date range
         for e in events:
-            sa = e.get("status", {}).get("startsAt", "")
+            sa = e.get("status", {}).get("startsAt") or ""
             if sa >= starts_after and sa <= starts_before:
                 all_events.append(e)
 
