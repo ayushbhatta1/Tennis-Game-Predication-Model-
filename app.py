@@ -121,7 +121,7 @@ def fetch_upcoming_events(league=None, limit=30):
 
             return events
         except Exception:
-            pass  # fall through to cache
+            logger.exception("Live events fetch failed; falling back to cached snapshot")
 
     # Offline: use cached snapshot
     if os.path.exists(SNAPSHOT_UPCOMING):
@@ -161,7 +161,7 @@ def get_predictions():
                         if mega_pred:
                             pred.update(mega_pred)
                     except Exception:
-                        pass
+                        logger.exception("Mega ensemble prediction failed for event %s", event.get("eventID"))
                 # Recalculate value bets with ML model data
                 if pred["has_odds"]:
                     odds_data = extract_odds_data(event)
@@ -187,7 +187,7 @@ def get_predictions():
             result["offline"] = offline
             return jsonify(result)
     except Exception:
-        pass
+        logger.exception("Building live predictions failed; falling back to cached predictions")
 
     # Fallback: cached predictions
     if os.path.exists(SNAPSHOT_PREDICTIONS):
@@ -281,7 +281,7 @@ def get_parlays():
 
             return jsonify(full_result)
     except Exception:
-        pass
+        logger.exception("Building live parlays failed; falling back to cached parlays")
 
     # Fallback
     if os.path.exists(SNAPSHOT_PARLAYS):
