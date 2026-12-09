@@ -255,7 +255,7 @@ def find_best_parlays(predictions, max_legs=4, bankroll=120, top_n=15, **kwargs)
         "stats": {
             "total_combos": len(parlays),
             "positive_ev_count": len(positive_ev),
-            "best_ev": parlays[0]["ev_per_dollar"] if parlays else 0,
+            "best_ev": balanced[0]["ev_per_dollar"] if balanced else 0,  # balanced is sorted by EV desc
             "avg_ev_top10": round(
                 sum(p["ev_per_dollar"] for p in balanced) / max(1, len(balanced)), 3
             ),

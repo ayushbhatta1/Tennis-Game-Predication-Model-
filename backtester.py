@@ -7,6 +7,7 @@ and generates comprehensive performance metrics.
 """
 
 import json
+import logging
 import os
 import tempfile
 import time
@@ -20,6 +21,8 @@ from predictor import calculate_prediction, extract_odds_data, find_value_bets
 API_BASE = "https://api.sportsgameodds.com/v2"
 API_KEY = SPORTSGAMEODDS_API_KEY
 HEADERS = {"X-Api-Key": API_KEY}
+
+logger = logging.getLogger(__name__)
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -333,7 +336,7 @@ def analyze_events(events):
             try:
                 mega_pred = mega_predict_match(event, use_opening=True)
             except Exception:
-                pass
+                logger.exception("Mega prediction failed for event %s", event.get("eventID"))
             if mega_pred:
                 mega_winner = mega_pred["mega_winner"]
                 mega_is_correct = mega_winner == actual_winner
