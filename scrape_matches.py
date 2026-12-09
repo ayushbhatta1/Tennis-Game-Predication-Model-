@@ -27,6 +27,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -200,6 +201,22 @@ def _names_match(name1: str, name2: str) -> bool:
 # The Odds API — fetch real odds data (free tier)
 # ---------------------------------------------------------------------------
 
+def _safe_error(exc) -> str:
+    """Describe a request error by status code and URL path only.
+
+    The Odds API takes its key as ?apiKey=, so the URL query (and the
+    exception text, which embeds the full URL) must never be printed.
+    """
+    resp = getattr(exc, "response", None)
+    req = getattr(exc, "request", None)
+    url = getattr(resp, "url", None) or getattr(req, "url", None) or ""
+    path = urlparse(url).path if url else ""
+    status = getattr(resp, "status_code", None)
+    if status is not None:
+        return f"HTTP {status} {path}".strip()
+    return f"{type(exc).__name__} {path}".strip()
+
+
 def _fetch_odds_api_sports() -> List[str]:
     """Fetch currently available tennis sport keys from The Odds API."""
     if not ODDS_API_KEY:
@@ -218,7 +235,7 @@ def _fetch_odds_api_sports() -> List[str]:
         ]
         return tennis_keys
     except Exception as e:
-        print(f"  [OddsAPI] Failed to fetch sports: {e}")
+        print(f"  [OddsAPI] Failed to fetch sports: {_safe_error(e)}")
         return []
 
 
@@ -248,7 +265,7 @@ def _fetch_odds_for_sport(sport_key: str) -> List[Dict]:
         print(f"  [OddsAPI] {sport_key}: {len(resp.json())} events (requests remaining: {remaining})")
         return resp.json()
     except Exception as e:
-        print(f"  [OddsAPI] Error fetching {sport_key}: {e}")
+        print(f"  [OddsAPI] Error fetching {sport_key}: {_safe_error(e)}")
         return []
 
 
