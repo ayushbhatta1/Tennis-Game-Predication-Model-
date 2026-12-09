@@ -177,21 +177,31 @@ def fetch_all_events(start_year=2024, start_month=2):
 def analyze_events(events):
     """Run predictions on all events and compute stats."""
     # Try loading NN model for comparison
+    has_nn = False
     try:
         from nn_predict import load_nn_model, nn_predict_event
-        nn_model, nn_mean, nn_std = load_nn_model()
-        has_nn = nn_model is not None
-    except Exception:
-        has_nn = False
+    except ImportError:
+        logger.info("nn_predict unavailable; skipping NN comparison")
+    else:
+        try:
+            nn_model, nn_mean, nn_std = load_nn_model()
+            has_nn = nn_model is not None
+        except Exception:
+            logger.exception("Loading NN model failed; continuing without it")
 
     # Try loading mega model
+    has_mega = False
+    mega_predict_match = None
     try:
         from mega_predict import is_available as mega_available
         from mega_predict import predict_match as mega_predict_match
-        has_mega = mega_available()
-    except Exception:
-        has_mega = False
-        mega_predict_match = None
+    except ImportError:
+        logger.info("mega_predict unavailable; skipping mega comparison")
+    else:
+        try:
+            has_mega = mega_available()
+        except Exception:
+            logger.exception("Loading mega model failed; continuing without it")
 
     # Mega stats
     mega_total = 0

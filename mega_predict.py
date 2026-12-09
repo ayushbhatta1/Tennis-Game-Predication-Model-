@@ -8,6 +8,7 @@ Replaces nn_predict.py. Uses the full ensemble pipeline:
   4. Return ensemble prediction with temperature scaling + clipping
 """
 
+import logging
 import os
 import pickle
 
@@ -18,6 +19,8 @@ from player_resolver import get_sackmann_id, load_mapping
 
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")
+
+logger = logging.getLogger(__name__)
 
 # When True, use XGBoost prediction directly (skip broken NN/CatBoost ensemble).
 # Set to False to re-enable the full ensemble after models are retrained.
@@ -63,43 +66,46 @@ def _load_models():
         try:
             import torch
             import torch.nn as nn
+        except ImportError:
+            torch = None  # PyTorch not installed: NN model unavailable
+        if torch is not None:
+            try:
+                with open(nn_params_path, "rb") as f:
+                    _nn_params = pickle.load(f)
 
-            with open(nn_params_path, "rb") as f:
-                _nn_params = pickle.load(f)
+                class MegaNN(nn.Module):
+                    def __init__(self, input_size):
+                        super().__init__()
+                        self.net = nn.Sequential(
+                            nn.Linear(input_size, 128),
+                            nn.BatchNorm1d(128), nn.ReLU(), nn.Dropout(0.3),
+                            nn.Linear(128, 64),
+                            nn.BatchNorm1d(64), nn.ReLU(), nn.Dropout(0.2),
+                            nn.Linear(64, 32),
+                            nn.BatchNorm1d(32), nn.ReLU(), nn.Dropout(0.1),
+                            nn.Linear(32, 1), nn.Sigmoid(),
+                        )
+                    def forward(self, x):
+                        return self.net(x)
 
-            class MegaNN(nn.Module):
-                def __init__(self, input_size):
-                    super().__init__()
-                    self.net = nn.Sequential(
-                        nn.Linear(input_size, 128),
-                        nn.BatchNorm1d(128), nn.ReLU(), nn.Dropout(0.3),
-                        nn.Linear(128, 64),
-                        nn.BatchNorm1d(64), nn.ReLU(), nn.Dropout(0.2),
-                        nn.Linear(64, 32),
-                        nn.BatchNorm1d(32), nn.ReLU(), nn.Dropout(0.1),
-                        nn.Linear(32, 1), nn.Sigmoid(),
-                    )
-                def forward(self, x):
-                    return self.net(x)
-
-            input_size = _nn_params["input_size"]
-            all_states = _nn_params.get("all_states", [])
-            if all_states:
-                _nn_model = []
-                for state in all_states:
-                    m = MegaNN(input_size)
-                    m.load_state_dict(state)
-                    m.eval()
-                    _nn_model.append(m)
-            else:
-                pt_path = os.path.join(MODEL_DIR, "mega_nn.pt")
-                if os.path.exists(pt_path):
-                    m = MegaNN(input_size)
-                    m.load_state_dict(torch.load(pt_path, map_location="cpu", weights_only=True))
-                    m.eval()
-                    _nn_model = [m]
-        except Exception:
-            pass
+                input_size = _nn_params["input_size"]
+                all_states = _nn_params.get("all_states", [])
+                if all_states:
+                    _nn_model = []
+                    for state in all_states:
+                        m = MegaNN(input_size)
+                        m.load_state_dict(state)
+                        m.eval()
+                        _nn_model.append(m)
+                else:
+                    pt_path = os.path.join(MODEL_DIR, "mega_nn.pt")
+                    if os.path.exists(pt_path):
+                        m = MegaNN(input_size)
+                        m.load_state_dict(torch.load(pt_path, map_location="cpu", weights_only=True))
+                        m.eval()
+                        _nn_model = [m]
+            except Exception:
+                logger.exception("Loading mega NN model failed; continuing without it")
 
     # GBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")

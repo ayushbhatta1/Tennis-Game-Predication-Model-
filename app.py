@@ -6,6 +6,7 @@ Flask app with offline fallback — works with or without API key.
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -77,17 +78,23 @@ def api_available():
         )
         return resp.status_code == 200
     except Exception:
+        logger.exception("SportsGameOdds availability check failed")
         return False
 
 
-# Check API on startup
+# Result of the last API check and when it ran; re-checked after API_CHECK_TTL
+# seconds so a transient failure (or a revoked key) does not stick forever.
+API_CHECK_TTL = 300
 _api_live = None
+_api_checked_at = 0.0
 
 
 def is_api_live():
-    global _api_live
-    if _api_live is None:
+    global _api_live, _api_checked_at
+    now = time.monotonic()
+    if _api_live is None or now - _api_checked_at >= API_CHECK_TTL:
         _api_live = api_available()
+        _api_checked_at = now
         if _api_live:
             logger.info("SportsGameOdds key accepted: live mode")
         else:
@@ -236,8 +243,9 @@ def get_backtest():
         try:
             results = run_full_backtest()
             return jsonify({"success": True, **results})
-        except Exception as e:
-            return jsonify({"success": False, "error": str(e)}), 500
+        except Exception:
+            logger.exception("Full backtest failed")
+            return jsonify({"success": False, "error": "Backtest failed"}), 500
 
     period_map = {
         "1week": (relativedelta(weeks=1), 5),
@@ -254,8 +262,9 @@ def get_backtest():
     try:
         results = run_backtest(starts_after, starts_before, max_pages=max_pages)
         return jsonify({"success": True, **results})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("Backtest failed for period %s", period)
+        return jsonify({"success": False, "error": "Backtest failed"}), 500
 
 
 @app.route("/api/parlays")
