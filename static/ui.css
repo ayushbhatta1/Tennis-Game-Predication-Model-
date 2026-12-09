@@ -3,7 +3,45 @@
 
 :root {
   color-scheme: dark;
+  --bg: #0a0f1a;
+  --card: #111827;
+  --card-hover: #1a2335;
+  --surface-2: #1a1f2e;
+  --border: #1e293b;
+  --border-strong: #64748b;
+  --green: #10b981;
+  --green-dim: #065f46;
+  --red: #ef4444;
+  --red-dim: #7f1d1d;
+  --yellow: #f59e0b;
+  --yellow-dim: #78350f;
+  --blue: #3b82f6;
+  --purple: #a78bfa;
+  --orange: #f97316;
+  --text: #f1f5f9;
+  --text-dim: #94a3b8;
   --text-muted: #8494a9; /* raised for WCAG AA contrast on the dark background */
+  --accent: #10b981;
+  --on-accent: #000000;
+  --on-purple: #0a0f1a;
+  --on-orange: #000000;
+  --header-bg: #0a0f1a;
+  --header-text: #f1f5f9;
+  --header-tint-predict: #064e3b;
+  --header-tint-backtest: #1e1b4b;
+  --header-tint-parlays: #78350f;
+  --nn-home: #a78bfa;
+  --nn-away: #818cf8;
+  --mega-home: #fb923c;
+  --mega-away: #f97316;
+  --badge-pos-bg: #064e3b;
+  --badge-pos-text: #6ee7b7;
+  --badge-neg-bg: #7f1d1d;
+  --badge-neg-text: #fca5a5;
+  --badge-warn-bg: #422006;
+  --badge-warn-text: #fcd34d;
+  --badge-nn-bg: #2e1065;
+  --badge-nn-text: #c4b5fd;
 }
 
 :root[data-theme="light"] {
@@ -25,6 +63,28 @@
   --text-dim: #334155;
   --text-muted: #5b6b80;
   --accent: #047857;
+  --surface-2: #f1f5f9;
+  --border-strong: #64748b;
+  --on-accent: #ffffff;
+  --on-purple: #ffffff;
+  --on-orange: #ffffff;
+  --header-bg: #f8fafc;
+  --header-text: #0f172a;
+  --header-tint-predict: #d1fae5;
+  --header-tint-backtest: #e0e7ff;
+  --header-tint-parlays: #ffedd5;
+  --nn-home: #6d28d9;
+  --nn-away: #4338ca;
+  --mega-home: #c2410c;
+  --mega-away: #9a3412;
+  --badge-pos-bg: #d1fae5;
+  --badge-pos-text: #047857;
+  --badge-neg-bg: #fee2e2;
+  --badge-neg-text: #b91c1c;
+  --badge-warn-bg: #fef3c7;
+  --badge-warn-text: #92400e;
+  --badge-nn-bg: #ede9fe;
+  --badge-nn-text: #5b21b6;
 }
 
 @media (prefers-color-scheme: light) {
@@ -47,6 +107,28 @@
     --text-dim: #334155;
     --text-muted: #5b6b80;
     --accent: #047857;
+    --surface-2: #f1f5f9;
+    --border-strong: #64748b;
+    --on-accent: #ffffff;
+    --on-purple: #ffffff;
+    --on-orange: #ffffff;
+    --header-bg: #f8fafc;
+    --header-text: #0f172a;
+    --header-tint-predict: #d1fae5;
+    --header-tint-backtest: #e0e7ff;
+    --header-tint-parlays: #ffedd5;
+    --nn-home: #6d28d9;
+    --nn-away: #4338ca;
+    --mega-home: #c2410c;
+    --mega-away: #9a3412;
+    --badge-pos-bg: #d1fae5;
+    --badge-pos-text: #047857;
+    --badge-neg-bg: #fee2e2;
+    --badge-neg-text: #b91c1c;
+    --badge-warn-bg: #fef3c7;
+    --badge-warn-text: #92400e;
+    --badge-nn-bg: #ede9fe;
+    --badge-nn-text: #5b21b6;
   }
 }
 
@@ -77,11 +159,71 @@
 .skip-link:focus { top: 0.5rem; }
 
 .theme-toggle {
-  background: transparent; color: var(--text-dim); border: 1px solid var(--border);
-  border-radius: 6px; padding: 0.35rem 0.6rem; font-size: 0.8rem; cursor: pointer;
-  min-height: 2rem;
+  background: transparent; color: var(--header-text); border: 1px solid var(--border-strong);
+  border-radius: 6px; padding: 0.35rem 0.75rem; font-size: 0.8rem; cursor: pointer;
 }
-.theme-toggle:hover { color: var(--text); background: var(--card-hover); }
+.theme-toggle:hover { background: var(--card-hover); }
+
+/* Header and navigation, shared by every page. Pages set --header-tint. */
+.header {
+  background: linear-gradient(135deg, var(--header-tint, var(--header-bg)) 0%, var(--header-bg) 70%);
+  color: var(--header-text);
+}
+.header .control-label { color: var(--header-text); }
+.logo-icon { color: var(--on-accent); }
+.logo-icon svg { width: 22px; height: 22px; }
+.nav-links { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
+.nav-links a {
+  display: inline-flex; align-items: center; color: var(--header-text);
+  text-decoration: none; font-size: 0.85rem; font-weight: 500;
+  padding: 0 0.8rem; border-radius: 6px;
+}
+.nav-links a:hover, .nav-links a:focus-visible { background: var(--card-hover); text-decoration: underline; }
+.nav-links a[aria-current="page"] {
+  font-weight: 700; background: var(--card-hover);
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.35em;
+}
+
+/* Touch targets: at least 44px tall */
+.pill, .filter-btn, .refresh-btn, .go-btn, .theme-toggle, .details-toggle,
+.nav-links a, .search-box, .control-input { min-height: 44px; }
+.pill { min-width: 44px; }
+.search-box { padding-right: 2.75rem; }
+.search-clear {
+  right: 0; min-width: 44px; min-height: 44px;
+  align-items: center; justify-content: center;
+}
+
+.status-wrap {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  font-size: 0.75rem; color: var(--header-text);
+}
+.update-status { font-size: 0.75rem; color: var(--text-muted); min-height: 1.2em; }
+
+.pick-tag {
+  display: inline-block; align-self: flex-start; margin-top: 0.2rem;
+  background: var(--badge-pos-bg); color: var(--badge-pos-text);
+  padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700;
+}
+
+.details-toggle {
+  background: transparent; color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: 6px; padding: 0 0.75rem; font-size: 0.75rem; font-weight: 600; cursor: pointer;
+}
+.details-toggle:hover { background: var(--card-hover); }
+.details-toggle::after { content: " \25BE"; }
+.details-toggle[aria-expanded="true"]::after { content: " \25B4"; }
+
+/* Wide tables scroll inside their box on small screens; the match column stays put */
+.table-container { overflow-x: auto; }
+.table-scroll { overflow: auto; }
+.results-table, .legs-table { min-width: 40rem; }
+.results-table thead th, .legs-table thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--card);
+}
+.sticky-col { position: sticky; left: 0; z-index: 1; background: var(--card); }
+thead .sticky-col { z-index: 3; }
+tr:hover .sticky-col { background: var(--card-hover); }
 
 .notice {
   border: 1px solid var(--border); border-left: 4px solid var(--yellow);
@@ -101,8 +243,6 @@
   border-top: 1px solid var(--border);
 }
 .site-footer a { color: var(--text-dim); }
-
-[role="button"][aria-expanded] { cursor: pointer; }
 
 @media (max-width: 640px) {
   .controls { flex-wrap: wrap; gap: 0.5rem; }
