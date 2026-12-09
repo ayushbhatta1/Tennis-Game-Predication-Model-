@@ -312,7 +312,6 @@ def _build_player_sequences(store, player_to_idx, meta_list, labels,
                 mapping = {}
             home_name = m.get("home", "")
             away_name = m.get("away", "")
-            event_id = m.get("event_id", "")
 
             # The meta doesn't store teamIDs directly. We need to find them
             # from the event. For API matches, the meta stores home/away names.
@@ -677,7 +676,7 @@ def train():
     winner_probs = np.maximum(probs, 1 - probs)
     predicted_correct = ((probs > 0.5) == (labels > 0.5))
 
-    print(f"\nCalibration:")
+    print("\nCalibration:")
     for name, lo, hi in [("50-60", 0.5, 0.6), ("60-70", 0.6, 0.7),
                           ("70-80", 0.7, 0.8), ("80-90", 0.8, 0.9),
                           ("90-100", 0.9, 1.01)]:

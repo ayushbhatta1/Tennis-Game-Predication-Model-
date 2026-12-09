@@ -4,29 +4,33 @@ Flask app with offline fallback — works with or without API key.
 """
 
 import json
+import logging
 import os
 from datetime import datetime, timezone
 
 import requests
 from dateutil.relativedelta import relativedelta
-from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request as req
+from flask import Flask, jsonify, render_template
+from flask import request as req
 
-from predictor import calculate_prediction, find_value_bets, extract_odds_data, american_to_probability
 from backtester import run_backtest, run_full_backtest
+from config import LOG_LEVEL, SPORTSGAMEODDS_API_KEY
+from nn_predict import nn_predict_event
 from parlay import find_best_parlays
-from nn_predict import nn_predict_event, load_nn_model
+from predictor import calculate_prediction, extract_odds_data, find_value_bets
 
 # Import mega predict (with fallback if not yet trained)
 try:
-    from mega_predict import predict_match as mega_predict_match, is_available as mega_available
+    from mega_predict import is_available as mega_available
+    from mega_predict import predict_match as mega_predict_match
 except ImportError:
     mega_predict_match = None
-    mega_available = lambda: False
+    def mega_available():
+        return False
 
 # Import mega parlay
 try:
-    from mega_parlay import find_todays_parlays, backtest_parlays
+    from mega_parlay import backtest_parlays, find_todays_parlays
 except ImportError:
     find_todays_parlays = None
     backtest_parlays = None
@@ -37,12 +41,14 @@ try:
 except ImportError:
     props_predict_slate = None
 
-load_dotenv()
+
+logging.basicConfig(level=LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
 API_BASE = "https://api.sportsgameodds.com/v2"
-API_KEY = os.getenv("SGO_API_KEY")
+API_KEY = SPORTSGAMEODDS_API_KEY
 HEADERS = {"X-Api-Key": API_KEY}
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
@@ -83,9 +89,9 @@ def is_api_live():
     if _api_live is None:
         _api_live = api_available()
         if _api_live:
-            print("[API] Key is active — live mode")
+            logger.info("SportsGameOdds key accepted: live mode")
         else:
-            print("[API] Key expired or missing — offline mode (using cached data)")
+            logger.warning("SportsGameOdds key missing or rejected: offline mode (cached data)")
     return _api_live
 
 

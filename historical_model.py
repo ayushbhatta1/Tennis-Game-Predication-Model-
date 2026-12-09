@@ -7,11 +7,12 @@ ELO ratings and recent form.
 """
 
 import csv
-import os
 import glob
+import os
 import pickle
-import numpy as np
 from collections import defaultdict
+
+import numpy as np
 
 HIST_DIR = os.path.join(os.path.dirname(__file__), "historical")
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
@@ -361,16 +362,16 @@ def train():
     correct = (model.predict(X_te) == y_te)
 
     print(f"\n{'='*55}")
-    print(f"  HISTORICAL MODEL — 25 YEARS (2000-2024)")
+    print("  HISTORICAL MODEL — 25 YEARS (2000-2024)")
     print(f"{'='*55}")
     print(f"  Train: {len(X_trainval)} matches (2000-2023)")
     print(f"  Test:  {len(X_te)} matches (2024)")
     print(f"  Test accuracy: {test_acc*100:.1f}%")
-    print(f"")
-    print(f"  Top features:")
+    print("")
+    print("  Top features:")
     for i in np.argsort(fi)[::-1][:8]:
         print(f"    {feat_names[i]:22s} {fi[i]:.3f}")
-    print(f"\n  Calibration:")
+    print("\n  Calibration:")
     for name, lo, hi in [("50-60", 0.5, 0.6), ("60-70", 0.6, 0.7),
                           ("70-80", 0.7, 0.8), ("80-90", 0.8, 0.9), ("90-100", 0.9, 1.01)]:
         mask = (winner_probs >= lo) & (winner_probs < hi)

@@ -238,7 +238,7 @@ def resolve_players():
     with open(MAPPING_FILE, "w") as f:
         json.dump(mapping, f, indent=2)
 
-    print(f"\nResolution stats:")
+    print("\nResolution stats:")
     for method, count in stats.items():
         print(f"  {method}: {count}")
     print(f"  Total mapped: {len(mapping)} / {len(api_teams)} ({len(mapping)/len(api_teams)*100:.1f}%)")

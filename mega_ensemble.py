@@ -123,8 +123,6 @@ def get_nn_predictions(X):
 
 def get_deep_predictions(X_test, test_meta):
     """Get deep LSTM predictions (simplified — use test features only)."""
-    import torch
-    import torch.nn as nn
 
     params_path = os.path.join(MODEL_DIR, "mega_deep_params.pkl")
     pt_path = os.path.join(MODEL_DIR, "mega_deep.pt")
@@ -155,7 +153,6 @@ def get_gbm_predictions(X, model_type="catboost", variant="full"):
         return None
 
     # Feature subset selection
-    CAT_COLS_ABS = {17, 44, 50, 51, 52}
     if variant == "history":
         indices = list(range(18, 66))
     elif variant == "odds":
@@ -278,7 +275,7 @@ def build_ensemble():
     print(f"  Stacking: acc = {stack_acc*100:.1f}%, log_loss = {stack_ll:.4f}")
 
     # Print stacker weights
-    print(f"  Stacker coefficients:")
+    print("  Stacker coefficients:")
     for name, coef in zip(model_names, stacker.coef_[0]):
         print(f"    {name:20s}: {coef:.3f}")
 
@@ -303,7 +300,7 @@ def build_ensemble():
     best_acc = accuracy_score(y_test, weighted_probs > 0.5)
     weighted_ll = log_loss(y_test, weighted_probs)
     print(f"  Weighted avg: acc = {best_acc*100:.1f}%, log_loss = {weighted_ll:.4f}")
-    print(f"  Best weights:")
+    print("  Best weights:")
     for name, w in zip(model_names, best_weights):
         print(f"    {name:20s}: {w:.3f}")
 
@@ -348,7 +345,7 @@ def build_ensemble():
     with open(os.path.join(MODEL_DIR, "mega_ensemble.pkl"), "wb") as f:
         pickle.dump(config, f)
 
-    print(f"\nEnsemble saved to model/mega_ensemble.pkl")
+    print("\nEnsemble saved to model/mega_ensemble.pkl")
     print(f"Full ensemble test accuracy: {(stack_acc if use_stacking else best_acc)*100:.1f}%")
     print(f"History-only accuracy: {hist_acc*100:.1f}%")
 

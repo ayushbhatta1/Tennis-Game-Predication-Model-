@@ -21,8 +21,6 @@ import pickle
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-import numpy as np
-
 BASE_DIR = os.path.dirname(__file__)
 HIST_DIR = os.path.join(BASE_DIR, "historical")
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -146,7 +144,7 @@ def get_peak_rank(rankings_list, date_str):
     if not rankings_list:
         return 500
     best = 9999
-    for d, r, p in rankings_list:
+    for d, r, _p in rankings_list:
         if d > date_str:
             break
         if r < best:

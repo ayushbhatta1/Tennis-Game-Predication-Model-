@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tennis-match-research"
+version = "0.2.0"
+description = "Research tooling that compares opening-market tennis probabilities with trained models."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+    "flask",
+    "python-dotenv",
+    "requests",
+    "beautifulsoup4",
+    "python-dateutil",
+    "numpy",
+    "torch",
+    "xgboost",
+    "scikit-learn",
+    "catboost",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools]
+py-modules = [
+    "app", "backtester", "build_feature_store", "build_training_data", "config",
+    "deep_model", "download_extra_data", "evaluate", "feature_engine",
+    "fetch_everything", "historical_model", "mega_deep_trainer", "mega_ensemble",
+    "mega_gbm_trainer", "mega_nn_trainer", "mega_parlay", "mega_predict",
+    "mega_xgb_trainer", "nn_model", "nn_predict", "parlay", "player_resolver",
+    "predictor", "props_predictor", "scrape_matches", "splits",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I"]
+# B905: adding strict= to zip() could change behaviour on ragged inputs.
+# E741: single-letter names like `l` are idiomatic in the scoring code.
+ignore = ["B905", "E741"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["splits", "config"]

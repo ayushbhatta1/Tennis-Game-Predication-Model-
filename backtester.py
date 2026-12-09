@@ -6,23 +6,19 @@ runs predictions retroactively, compares to actual results,
 and generates comprehensive performance metrics.
 """
 
-import os
 import json
+import os
 import tempfile
 import time
-from datetime import datetime, timezone, timedelta
-from dateutil.relativedelta import relativedelta
+from datetime import datetime, timezone
 
 import requests
-from dotenv import load_dotenv
 
-from predictor import (calculate_prediction, american_to_probability,
-                       extract_odds_data, find_value_bets)
-
-load_dotenv()
+from config import SPORTSGAMEODDS_API_KEY
+from predictor import calculate_prediction, extract_odds_data, find_value_bets
 
 API_BASE = "https://api.sportsgameodds.com/v2"
-API_KEY = os.getenv("SGO_API_KEY")
+API_KEY = SPORTSGAMEODDS_API_KEY
 HEADERS = {"X-Api-Key": API_KEY}
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
@@ -79,7 +75,7 @@ def fetch_month_events(year, month, max_pages=60):
     now = datetime.now(timezone.utc)
     is_current_month = (year == now.year and month == now.month)
 
-    offline = not API_KEY or API_KEY.strip() == "API_ key"
+    offline = not API_KEY
     if os.path.exists(cache_file):
         if is_current_month and not offline:
             # Current month: re-fetch if cache is older than 1 hour
@@ -179,7 +175,7 @@ def analyze_events(events):
     """Run predictions on all events and compute stats."""
     # Try loading NN model for comparison
     try:
-        from nn_predict import nn_predict_event, load_nn_model
+        from nn_predict import load_nn_model, nn_predict_event
         nn_model, nn_mean, nn_std = load_nn_model()
         has_nn = nn_model is not None
     except Exception:
@@ -187,7 +183,8 @@ def analyze_events(events):
 
     # Try loading mega model
     try:
-        from mega_predict import predict_match as mega_predict_match, is_available as mega_available
+        from mega_predict import is_available as mega_available
+        from mega_predict import predict_match as mega_predict_match
         has_mega = mega_available()
     except Exception:
         has_mega = False
@@ -665,15 +662,15 @@ def run_full_backtest():
 if __name__ == "__main__":
     results = run_full_backtest()
     s = results["summary"]
-    print(f"\n=== FULL BACKTEST ===")
+    print("\n=== FULL BACKTEST ===")
     print(f"Period: {s['date_range']}")
     print(f"Matches: {s['total_matches']}")
     print(f"Accuracy: {s['accuracy']}% ({s['correct']}/{s['total_matches']})")
     print(f"Opening odds matches: {s['matches_with_opening_odds']} ({s['opening_odds_accuracy']}% acc)")
-    print(f"\nYearly:")
+    print("\nYearly:")
     for y, ys in results["yearly_stats"].items():
         print(f"  {y}: {ys['accuracy']}% ({ys['correct']}/{ys['total']})")
-    print(f"\nCalibration:")
+    print("\nCalibration:")
     for bucket, data in results["calibration"].items():
         if data["total"] > 0:
             print(f"  {bucket}%: pred {data['avg_predicted_pct']}% → actual {data['actual_pct']}% ({data['total']})")

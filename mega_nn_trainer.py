@@ -5,13 +5,14 @@ Architecture: 66 -> 128(BN,ReLU,Drop0.3) -> 64(BN,ReLU,Drop0.2) -> 32(BN,ReLU,Dr
 
 import json
 import os
-import numpy as np
 import pickle
+from pathlib import Path
+
+import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
 from sklearn.metrics import accuracy_score, log_loss
-from pathlib import Path
+from torch.utils.data import DataLoader, TensorDataset
 
 from splits import seed_everything, temporal_validation_split
 
@@ -203,13 +204,13 @@ def train():
     print(f"{'='*50}")
     print(f"Accuracy:  {acc:.4f}")
     print(f"Log Loss:  {logloss:.5f}")
-    print(f"\nCalibration (pred_bin | count | mean_pred | mean_actual):")
+    print("\nCalibration (pred_bin | count | mean_pred | mean_actual):")
     for lo, hi, cnt, mp, ma in cal_data:
         print(f"  [{lo:.1f}, {hi:.1f}) | {cnt:5d} | {mp:.4f} | {ma:.4f}")
 
     # ---- save best single model ----
     torch.save(best_single_state, model_dir / "mega_nn.pt")
-    print(f"\nSaved best single model  -> model/mega_nn.pt")
+    print("\nSaved best single model  -> model/mega_nn.pt")
 
     # ---- save params + all 5 state dicts ----
     params = {
@@ -220,7 +221,7 @@ def train():
     }
     with open(model_dir / "mega_nn_params.pkl", "wb") as f:
         pickle.dump(params, f)
-    print(f"Saved params & ensemble  -> model/mega_nn_params.pkl")
+    print("Saved params & ensemble  -> model/mega_nn_params.pkl")
 
     results = {
         "accuracy": acc,

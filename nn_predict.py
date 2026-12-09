@@ -3,9 +3,10 @@ Neural Network prediction interface for live matches.
 Loads the trained model and predicts upcoming events.
 """
 
-from datetime import date
 import os
 import pickle
+from datetime import date
+
 import torch
 import torch.nn as nn
 

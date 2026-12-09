@@ -10,15 +10,16 @@ Uses temporal validation (last ~10% of training data by date) with early
 stopping on logloss, then retrains best params on the full train set.
 """
 
+import itertools
 import json
 import os
 import pickle
-import itertools
 import time
 
 import numpy as np
 import xgboost as xgb
 from sklearn.metrics import accuracy_score, log_loss
+
 from splits import temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
