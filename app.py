@@ -336,8 +336,10 @@ def get_parlay_backtest():
     report_path = os.path.join(os.path.dirname(__file__), "model", "parlay_backtest.json")
     if os.path.exists(report_path):
         with open(report_path) as f:
-            return jsonify({"success": True, **json.load(f)})
-    return jsonify({"success": False, "error": "Run mega_parlay.py first"}), 404
+            report = json.load(f)
+        if report.get("config", {}).get("odds_basis") == "opening":
+            return jsonify({"success": True, **report})
+    return jsonify({"success": False, "error": "Run mega_parlay.py to generate an opening-odds report"}), 404
 
 
 @app.route("/api/props-parlay", methods=["POST"])

@@ -82,12 +82,13 @@ def extract_features(event, use_opening=False):
 
     # Bookmaker data
     bk_data = hml.get("byBookmaker", {})
-    num_bookmakers = len(bk_data)
+    bookmaker_odds_field = "openOdds" if use_opening else "odds"
     bk_probs = []
-    for bk, bd in bk_data.items():
-        p = american_to_prob(bd.get("odds"))
+    for bd in bk_data.values():
+        p = american_to_prob(bd.get(bookmaker_odds_field))
         if p:
             bk_probs.append(p)
+    num_bookmakers = len(bk_probs) if use_opening else len(bk_data)
 
     if bk_probs:
         bk_spread = max(bk_probs) - min(bk_probs)
