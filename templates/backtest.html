@@ -516,6 +516,11 @@ function escapeText(value) {
   return span.innerHTML;
 }
 
+// Quote-escaping variant for values placed inside HTML attributes.
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
 function renderBacktest(data) {
   const s = data.summary;
   if (!s.total_matches) {
@@ -661,8 +666,8 @@ function renderBacktest(data) {
       <div class="cal-card">
         <div class="range">${escapeText(range)}% predicted</div>
         <div class="cal-bar-container">
-          <div class="cal-bar-predicted" style="width:${escapeText(d.avg_predicted_pct)}%"></div>
-          <div class="cal-bar-actual" style="width:${escapeText(d.actual_pct)}%"></div>
+          <div class="cal-bar-predicted" style="width:${esc(d.avg_predicted_pct)}%"></div>
+          <div class="cal-bar-actual" style="width:${esc(d.actual_pct)}%"></div>
         </div>
         <div class="cal-labels">
           <span class="predicted">Pred: ${escapeText(d.avg_predicted_pct)}%</span>
