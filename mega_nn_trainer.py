@@ -3,6 +3,7 @@ Mega Neural Network Trainer — 5-run ensemble with cosine annealing.
 Architecture: 66 -> 128(BN,ReLU,Drop0.3) -> 64(BN,ReLU,Drop0.2) -> 32(BN,ReLU,Drop0.1) -> 1(Sigmoid)
 """
 
+import json
 import os
 import numpy as np
 import pickle
@@ -11,6 +12,8 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.metrics import accuracy_score, log_loss
 from pathlib import Path
+
+from splits import seed_everything, temporal_validation_split
 
 
 class MegaNN(nn.Module):
@@ -41,6 +44,7 @@ class MegaNN(nn.Module):
 
 
 def train():
+    seed_everything()
     model_dir = Path(os.path.dirname(os.path.abspath(__file__))) / "model"
 
     # ---- load data ----
@@ -67,11 +71,12 @@ def train():
     train_X = ((train_X - feat_mean) / feat_std).astype(np.float32)
     test_X = ((test_X - feat_mean) / feat_std).astype(np.float32)
 
-    # ---- validation split: last 10 % of training data (temporal order) ----
-    n = len(train_X)
-    split = int(n * 0.9)
-    val_X, val_y = train_X[split:], train_y[split:]
-    trn_X, trn_y = train_X[:split], train_y[:split]
+    # ---- validation split: latest ~10 % of training data by date ----
+    with open(model_dir / "train_meta.json") as f:
+        train_meta = json.load(f)
+    trn_idx, val_idx = temporal_validation_split([m["date"] for m in train_meta])
+    val_X, val_y = train_X[val_idx], train_y[val_idx]
+    trn_X, trn_y = train_X[trn_idx], train_y[trn_idx]
 
     print(f"Train split:   {trn_X.shape[0]} samples")
     print(f"Val split:     {val_X.shape[0]} samples")

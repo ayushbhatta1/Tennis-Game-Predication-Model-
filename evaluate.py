@@ -154,6 +154,40 @@ def get_model_predictions(X_test, test_meta):
     return predictions
 
 
+def baseline_predictions(X_train, y_train, X_test, feature_names):
+    """Simple comparators, fitted on training rows only.
+
+    - coin_flip: 50% for every match
+    - higher_ranked: one-feature logistic regression on log_rank_diff
+    - market_opening: fair (no-vig) opening probability; only for rows with odds
+    Returns {name: (probabilities, row_mask)}.
+    """
+    from sklearn.linear_model import LogisticRegression
+
+    rank_col = feature_names.index("log_rank_diff")
+    rank_model = LogisticRegression().fit(X_train[:, [rank_col]], y_train)
+    has_odds = X_test[:, feature_names.index("has_odds")] > 0.5
+    everyone = np.ones(len(X_test), dtype=bool)
+    return {
+        "baseline:coin_flip": (np.full(len(X_test), 0.5), everyone),
+        "baseline:higher_ranked": (rank_model.predict_proba(X_test[:, [rank_col]])[:, 1], everyone),
+        "baseline:market_opening": (X_test[:, feature_names.index("fair_prob_home")], has_odds),
+    }
+
+
+def score(y_true, y_prob):
+    """Accuracy, log loss and Brier score for binary outcomes."""
+    y_true = np.asarray(y_true, dtype=float)
+    p = np.clip(np.asarray(y_prob, dtype=float), 0.01, 0.99)
+    return {
+        "accuracy": round(float(accuracy_score(y_true, p > 0.5)) * 100, 1),
+        "log_loss": round(float(log_loss(y_true, p, labels=[0, 1])), 4),
+        "brier": round(float(np.mean((p - y_true) ** 2)), 4),
+        "correct": int(((p > 0.5) == (y_true > 0.5)).sum()),
+        "total": int(len(y_true)),
+    }
+
+
 def compute_calibration(y_true, y_pred):
     """Compute calibration buckets."""
     winner_probs = np.maximum(y_pred, 1 - y_pred)
@@ -186,32 +220,41 @@ def evaluate():
     predictions = get_model_predictions(X_test, test_meta)
     print(f"Models found: {list(predictions.keys())}")
 
-    if not predictions:
-        print("No models available!")
-        return
+    X_train = np.load(os.path.join(MODEL_DIR, "train_X.npy"))
+    y_train = np.load(os.path.join(MODEL_DIR, "train_y.npy"))
+    baselines = baseline_predictions(X_train, y_train, X_test, feature_names)
+    odds_mask = baselines["baseline:market_opening"][1]
 
     # === Overall Comparison ===
-    print(f"\n{'='*70}")
-    print(f"  MODEL COMPARISON — {len(X_test)} March 2026 Matches")
-    print(f"{'='*70}")
-    print(f"  {'Model':25s} {'Accuracy':>10s} {'Log Loss':>10s} {'Correct':>10s}")
-    print(f"  {'-'*55}")
-
+    header = f"  {'Model':28s} {'Accuracy':>9s} {'Log loss':>9s} {'Brier':>7s} {'Correct':>13s}"
+    rows_all = {**{k: (v, np.ones(len(X_test), dtype=bool)) for k, v in predictions.items()},
+                **{k: v for k, v in baselines.items() if k != "baseline:market_opening"}}
     results = {}
-    for name, preds in sorted(predictions.items()):
-        preds_clipped = np.clip(preds, 0.01, 0.99)
-        acc = accuracy_score(y_test, preds > 0.5)
-        ll = log_loss(y_test, preds_clipped)
-        correct = int(((preds > 0.5) == y_test).sum())
-        print(f"  {name:25s} {acc*100:>9.1f}% {ll:>10.4f} {correct:>7d}/{len(y_test)}")
-        results[name] = {
-            "accuracy": round(acc * 100, 1),
-            "log_loss": round(ll, 4),
-            "correct": correct,
-            "total": len(y_test),
-        }
+    for title, mask, rows in [
+        (f"ALL TEST MATCHES (n={len(X_test)})", None, rows_all),
+        (f"MATCHES WITH OPENING ODDS (n={int(odds_mask.sum())})", odds_mask,
+         {**{k: (v, odds_mask) for k, v in predictions.items()},
+          "baseline:market_opening": baselines["baseline:market_opening"]}),
+    ]:
+        if mask is not None and not mask.any():
+            continue
+        print(f"\n{'='*70}\n  {title}\n{'='*70}\n{header}\n  {'-'*68}")
+        section = {}
+        for name, (preds, m) in sorted(rows.items()):
+            r = score(y_test[m], preds[m])
+            section[name] = r
+            print(f"  {name:28s} {r['accuracy']:>8.1f}% {r['log_loss']:>9.4f} "
+                  f"{r['brier']:>7.4f} {r['correct']:>6d}/{r['total']:<6d}")
+        results[title] = section
+    all_results = results
+    overall = next(iter(all_results.values()))
+    results = {k: v for k, v in overall.items() if k in predictions}
+    if not results:
+        print("\nNo trained models found; only baselines were scored.")
+        return {"test_size": len(X_test), "results": all_results}
 
     # === Calibration for best model ===
+    # Highest test accuracy is reported for description only; nothing is tuned on it.
     best_model = max(results, key=lambda k: results[k]["accuracy"])
     best_preds = predictions[best_model]
     cal = compute_calibration(y_test, best_preds)
@@ -264,7 +307,7 @@ def evaluate():
     # === Save report ===
     report = {
         "test_size": len(X_test),
-        "models": results,
+        "results": all_results,
         "best_model": best_model,
         "best_accuracy": results[best_model]["accuracy"],
         "calibration": cal,

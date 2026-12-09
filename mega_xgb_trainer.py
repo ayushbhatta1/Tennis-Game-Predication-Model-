@@ -19,6 +19,7 @@ import time
 import numpy as np
 import xgboost as xgb
 from sklearn.metrics import accuracy_score, log_loss
+from splits import temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -49,19 +50,9 @@ def _load_data():
 
 
 def _temporal_val_split(train_X, train_y, train_meta, val_frac=0.10):
-    """
-    Split training data so the last ~val_frac (by date order) is the
-    validation set.  The metadata already comes sorted by date from
-    build_training_data, but we sort explicitly to be safe.
-    """
-    dates = [m["date"] for m in train_meta]
-    order = np.argsort(dates, kind="stable")
-
-    split_idx = int(len(order) * (1.0 - val_frac))
-
-    tr_idx = order[:split_idx]
-    va_idx = order[split_idx:]
-
+    """Latest ~val_frac of training rows (by date, whole days) are validation."""
+    tr_idx, va_idx = temporal_validation_split(
+        [m.get("date", "") for m in train_meta], val_frac)
     return (train_X[tr_idx], train_y[tr_idx],
             train_X[va_idx], train_y[va_idx])
 

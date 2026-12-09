@@ -17,6 +17,8 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, log_loss
 
+from splits import SEED, temporal_validation_split
+
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")
 
@@ -174,12 +176,16 @@ def build_ensemble():
     print("Loading data...")
     X_train, y_train, X_test, y_test = load_training_data()
 
-    # Use last 15% of training as validation for stacking
-    n_val = int(len(X_train) * 0.15)
-    X_stack_train = X_train[:-n_val]
-    y_stack_train = y_train[:-n_val]
-    X_stack_val = X_train[-n_val:]
-    y_stack_val = y_train[-n_val:]
+    # Latest ~15% of training dates are the stacking/weighting set. The test
+    # set is only scored, never used to fit weights or choose a method.
+    # Caveat: base models saved by the trainers may have been refit on all
+    # training rows, so their predictions here can be in-sample.
+    with open(os.path.join(MODEL_DIR, "train_meta.json")) as f:
+        train_dates = [m["date"] for m in json.load(f)]
+    fit_idx, val_idx = temporal_validation_split(train_dates, val_frac=0.15)
+    X_stack_train = X_train[fit_idx]
+    X_stack_val = X_train[val_idx]
+    y_stack_val = y_train[val_idx]
 
     print(f"Stack train: {len(X_stack_train)}, Stack val: {len(X_stack_val)}, Test: {len(X_test)}")
 
@@ -281,26 +287,31 @@ def build_ensemble():
     best_weights = None
     best_acc = 0
 
-    # Try many weight combinations
+    # Try many weight combinations on the validation stack (seeded)
+    rng = np.random.default_rng(SEED)
     n_models = len(model_names)
     for _ in range(5000):
-        weights = np.random.dirichlet(np.ones(n_models))
-        weighted_probs = np.average(test_stack, axis=1, weights=weights)
-        acc = accuracy_score(y_test, weighted_probs > 0.5)
+        weights = rng.dirichlet(np.ones(n_models))
+        weighted_probs = np.average(val_stack, axis=1, weights=weights)
+        acc = accuracy_score(y_stack_val, weighted_probs > 0.5)
         if acc > best_acc:
             best_acc = acc
             best_weights = weights
+    weighted_val_acc = best_acc
 
     weighted_probs = np.average(test_stack, axis=1, weights=best_weights)
+    best_acc = accuracy_score(y_test, weighted_probs > 0.5)
     weighted_ll = log_loss(y_test, weighted_probs)
     print(f"  Weighted avg: acc = {best_acc*100:.1f}%, log_loss = {weighted_ll:.4f}")
     print(f"  Best weights:")
     for name, w in zip(model_names, best_weights):
         print(f"    {name:20s}: {w:.3f}")
 
-    # Choose best method
-    use_stacking = stack_acc >= best_acc
-    print(f"\nUsing {'stacking' if use_stacking else 'weighted average'} (better accuracy)")
+    # Choose method on validation accuracy, not test accuracy
+    stack_val_acc = accuracy_score(y_stack_val, stacker.predict_proba(val_stack)[:, 1] > 0.5)
+    use_stacking = stack_val_acc >= weighted_val_acc
+    print(f"\nUsing {'stacking' if use_stacking else 'weighted average'} "
+          "(better validation accuracy)")
 
     # === Build History-only ensemble ===
     print("\nBuilding history-only ensemble...")
@@ -338,7 +349,7 @@ def build_ensemble():
         pickle.dump(config, f)
 
     print(f"\nEnsemble saved to model/mega_ensemble.pkl")
-    print(f"Full ensemble accuracy: {max(stack_acc, best_acc)*100:.1f}%")
+    print(f"Full ensemble test accuracy: {(stack_acc if use_stacking else best_acc)*100:.1f}%")
     print(f"History-only accuracy: {hist_acc*100:.1f}%")
 
     return config

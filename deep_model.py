@@ -23,12 +23,14 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
 from nn_model import american_to_prob, extract_features, determine_winner
+from splits import seed_everything, temporal_validation_split
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 
 SEQUENCE_LENGTH = 10  # last N matches per player
 MATCH_FEATURES = 18   # from extract_features()
+TEST_START = "2026-02-01"
 
 
 def build_player_history():
@@ -283,20 +285,30 @@ class TennisDeepNet(nn.Module):
 
 def train_deep_model():
     """Train the deep learning model."""
+    seed_everything()
     print("Building player histories...")
     history, all_events = build_player_history()
-    player_to_idx = build_player_index(history, min_matches=5)
-    print(f"Players with embeddings: {len(player_to_idx)}")
     print(f"Total events: {len(all_events)}")
 
-    # Split: train on pre-2026, test on 2026 with opening odds
-    train_events = [e for e in all_events if e["status"].get("startsAt", "")[:10] < "2026-02-01"]
-    test_events = [e for e in all_events if e["status"].get("startsAt", "")[:10] >= "2026-02-01"]
+    # Split: fit on pre-February 2026 (latest ~10% of it selects the checkpoint),
+    # test on February 2026 onward. The test set is never used for selection.
+    train_events = [e for e in all_events if e["status"].get("startsAt", "")[:10] < TEST_START]
+    test_events = [e for e in all_events if e["status"].get("startsAt", "")[:10] >= TEST_START]
+    fit_idx, val_idx = temporal_validation_split(
+        [e["status"].get("startsAt", "")[:10] for e in train_events])
+    val_events = [train_events[i] for i in val_idx]
+    train_events = [train_events[i] for i in fit_idx]
 
-    print(f"Train events: {len(train_events)}")
-    print(f"Test events: {len(test_events)}")
+    # Embedding vocabulary from fitting-period matches only
+    fit_end = val_events[0]["status"].get("startsAt", "")[:10]
+    fit_history = {pid: [m for m in h if m["date"] < fit_end] for pid, h in history.items()}
+    player_to_idx = build_player_index(fit_history, min_matches=5)
+    print(f"Players with embeddings: {len(player_to_idx)}")
+    print(f"Fit events: {len(train_events)} | validation: {len(val_events)} | "
+          f"test: {len(test_events)}")
 
     train_ds = TennisDeepDataset(train_events, history, player_to_idx, use_opening=True)
+    val_ds = TennisDeepDataset(val_events, history, player_to_idx, use_opening=True)
     test_ds = TennisDeepDataset(test_events, history, player_to_idx, use_opening=True)
 
     print(f"Train samples: {len(train_ds)}")
@@ -310,11 +322,11 @@ def train_deep_model():
 
     for s in train_ds.samples:
         s["features"] = (s["features"] - feat_mean) / feat_std
-    for s in test_ds.samples:
+    for s in val_ds.samples + test_ds.samples:
         s["features"] = (s["features"] - feat_mean) / feat_std
 
     train_loader = DataLoader(train_ds, batch_size=64, shuffle=True)
-    test_loader = DataLoader(test_ds, batch_size=64, shuffle=False)
+    val_loader = DataLoader(val_ds, batch_size=64, shuffle=False)
 
     # Model
     model = TennisDeepNet(num_players=len(player_to_idx), embed_dim=32, lstm_hidden=32)
@@ -350,11 +362,9 @@ def train_deep_model():
             model.eval()
             correct = 0
             total = 0
-            opening_correct = 0
-            opening_total = 0
 
             with torch.no_grad():
-                for batch in test_loader:
+                for batch in val_loader:
                     home_seq, away_seq, home_idx, away_idx, features, labels = batch
                     pred = model(home_seq, away_seq, home_idx.long(), away_idx.long(), features)
                     predicted = (pred.squeeze() > 0.5).float()
@@ -363,14 +373,8 @@ def train_deep_model():
 
             acc = correct / total if total > 0 else 0
 
-            # Opening odds only accuracy
-            for s in test_ds.samples:
-                if s["has_opening"]:
-                    opening_total += 1
-                    # Would need to re-run predictions here, use overall for now
-
             avg_loss = total_loss / len(train_loader)
-            print(f"  Epoch {epoch:3d} | Loss: {avg_loss:.4f} | Test acc: {acc*100:.1f}% ({correct}/{total})")
+            print(f"  Epoch {epoch:3d} | Loss: {avg_loss:.4f} | Val acc: {acc*100:.1f}% ({correct}/{total})")
 
             if acc > best_acc:
                 best_acc = acc

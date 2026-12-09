@@ -21,6 +21,7 @@ from feature_engine import (
 from player_resolver import load_mapping, get_sackmann_id
 from build_feature_store import FeatureStoreBuilder, load_players, load_rankings
 from nn_model import determine_winner
+from splits import chronological_order, is_holdout
 
 BASE_DIR = os.path.dirname(__file__)
 CACHE_DIR = os.path.join(BASE_DIR, "cache")
@@ -408,10 +409,14 @@ def build_training_data():
     print("\nBuilding API samples...")
     api_X, api_y, api_meta = build_api_samples(store)
 
-    # Combine
+    # Combine in date order so positional splits downstream stay chronological
     all_X = hist_X + api_X
     all_y = hist_y + api_y
     all_meta = hist_meta + api_meta
+    order = chronological_order([m["date"] for m in all_meta])
+    all_X = [all_X[i] for i in order]
+    all_y = [all_y[i] for i in order]
+    all_meta = [all_meta[i] for i in order]
 
     print(f"\nTotal samples: {len(all_X)}")
 
@@ -419,15 +424,17 @@ def build_training_data():
     X = np.array(all_X, dtype=np.float32)
     y = np.array(all_y, dtype=np.float32)
 
+    # Test rows need opening odds; holdout-period rows without them are dropped
+    # (a closing quote carries information from after the open).
     dates = [m["date"] for m in all_meta]
     train_mask = np.array([d < "20260301" for d in dates])
-    test_mask = np.array([d >= "20260301" for d in dates])
+    test_mask = np.array([is_holdout(m) for m in all_meta])
 
     X_train, y_train = X[train_mask], y[train_mask]
     X_test, y_test = X[test_mask], y[test_mask]
 
     print(f"Train: {len(X_train)} (< 2026-03-01)")
-    print(f"Test:  {len(X_test)} (>= 2026-03-01)")
+    print(f"Test:  {len(X_test)} (>= 2026-03-01, opening odds only)")
     print(f"Home win rate (train): {y_train.mean():.3f}")
     print(f"Home win rate (test):  {y_test.mean():.3f}")
 
