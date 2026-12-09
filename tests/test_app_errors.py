@@ -94,6 +94,9 @@ class _Resp:
 def _snapshots(monkeypatch, tmp_path):
     for name in ("SNAPSHOT_UPCOMING", "SNAPSHOT_PREDICTIONS", "SNAPSHOT_PARLAYS"):
         monkeypatch.setattr(app, name, str(tmp_path / f"{name}.json"))
+    monkeypatch.setattr(app, "_events_cache", {"at": None, "events": None})
+    monkeypatch.setattr(app, "_predictions_cache", {"key": None, "result": None})
+    monkeypatch.setattr(app, "_parlay_snapshot", {"key": None})
 
 
 def test_live_fetch_saves_all_leagues_and_filters_in_memory(monkeypatch, tmp_path):
@@ -132,7 +135,7 @@ def test_failed_live_fetch_is_offline_and_keeps_snapshot(monkeypatch, tmp_path):
 def test_predictions_fallback_is_offline_and_not_saved(monkeypatch, tmp_path):
     _snapshots(monkeypatch, tmp_path)
     events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
-    monkeypatch.setattr(app, "fetch_upcoming_events", lambda **k: (events, False))
+    monkeypatch.setattr(app, "_all_events", lambda: (events, False, ("snapshot", 1.0)))
     monkeypatch.setattr(app, "calculate_prediction",
                         lambda e: {"league": e["leagueID"], "has_odds": False})
     monkeypatch.setattr(app, "nn_predict_event", lambda e: None)
@@ -146,19 +149,12 @@ def test_predictions_fallback_is_offline_and_not_saved(monkeypatch, tmp_path):
 def test_live_predictions_snapshot_holds_all_leagues(monkeypatch, tmp_path):
     _snapshots(monkeypatch, tmp_path)
     events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
-    calls = {}
-
-    def fake_fetch(**k):
-        calls.update(k)
-        return events, True
-
-    monkeypatch.setattr(app, "fetch_upcoming_events", fake_fetch)
+    monkeypatch.setattr(app, "_all_events", lambda: (events, True, ("live", 1.0)))
     monkeypatch.setattr(app, "calculate_prediction",
                         lambda e: {"league": e["leagueID"], "has_odds": False})
     monkeypatch.setattr(app, "nn_predict_event", lambda e: None)
     monkeypatch.setattr(app, "mega_predict_match", None)
     body = app.app.test_client().get("/api/predictions?league=WTA").get_json()
-    assert calls["league"] is None
     assert body["offline"] is False
     assert [p["league"] for p in body["predictions"]] == ["WTA"]
     with open(app.SNAPSHOT_PREDICTIONS) as f:
@@ -173,3 +169,89 @@ def test_api_check_runs_once_under_lock(monkeypatch):
     assert app.is_api_live() is True
     assert app.is_api_live() is True
     assert len(calls) == 1
+
+
+def _live_upstream(monkeypatch, events):
+    calls = []
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        calls.append(params)
+        return _Resp(events)
+
+    monkeypatch.setattr(app, "is_api_live", lambda: True)
+    monkeypatch.setattr(app.requests, "get", fake_get)
+    monkeypatch.setattr(app, "calculate_prediction",
+                        lambda e: {"league": e["leagueID"], "has_odds": False})
+    monkeypatch.setattr(app, "nn_predict_event", lambda e: None)
+    monkeypatch.setattr(app, "mega_predict_match", None)
+    return calls
+
+
+def test_requests_within_ttl_share_one_upstream_call(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    calls = _live_upstream(monkeypatch, events)
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(app.time, "monotonic", lambda: clock["t"])
+    client = app.app.test_client()
+    assert client.get("/api/predictions?league=ATP").get_json()["offline"] is False
+    clock["t"] += app.EVENTS_TTL - 1
+    assert client.get("/api/parlays?league=WTA").get_json()["offline"] is False
+    assert len(calls) == 1
+    clock["t"] += 1
+    client.get("/api/predictions")
+    assert len(calls) == 2  # refetched after the TTL
+
+
+def test_league_clicks_reuse_cached_predictions(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    _live_upstream(monkeypatch, events)
+    runs = []
+    monkeypatch.setattr(app, "nn_predict_event", lambda e: runs.append(e["eventID"]))
+    client = app.app.test_client()
+    atp = client.get("/api/predictions?league=ATP").get_json()
+    wta = client.get("/api/predictions?league=WTA").get_json()
+    assert [p["league"] for p in atp["predictions"]] == ["ATP"]
+    assert [p["league"] for p in wta["predictions"]] == ["WTA"]
+    assert runs == ["a", "w"]
+
+
+def test_parlay_snapshot_is_all_leagues_and_rebuilt_on_read(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    preds = [{"league": "ATP", "has_odds": True}, {"league": "WTA", "has_odds": True}]
+    with open(app.SNAPSHOT_PARLAYS, "w") as f:
+        app.json.dump({"predictions": preds}, f)
+    monkeypatch.setattr(app, "_all_events", lambda: ([], False, None))
+    seen = {}
+
+    def fake_parlays(picks, max_legs, bankroll, top_n):
+        seen.update(picks=picks, bankroll=bankroll)
+        return {"bankroll": bankroll, "top_parlays": []}
+
+    monkeypatch.setattr(app, "find_best_parlays", fake_parlays)
+    body = app.app.test_client().get("/api/parlays?league=WTA&bankroll=500").get_json()
+    assert body["offline"] is True
+    assert body["bankroll"] == 500
+    assert seen["picks"] == [preds[1]]
+
+
+def test_live_parlays_snapshot_holds_all_leagues(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    events = [{"eventID": "a", "leagueID": "ATP"}, {"eventID": "w", "leagueID": "WTA"}]
+    _live_upstream(monkeypatch, events)
+    monkeypatch.setattr(app, "calculate_prediction",
+                        lambda e: {"league": e["leagueID"], "has_odds": True})
+    monkeypatch.setattr(app, "find_best_parlays", lambda picks, **k: {"n": len(picks)})
+    body = app.app.test_client().get("/api/parlays?league=ATP").get_json()
+    assert body["n"] == 1
+    with open(app.SNAPSHOT_PARLAYS) as f:
+        assert [p["league"] for p in app.json.load(f)["predictions"]] == ["ATP", "WTA"]
+
+
+def test_atomic_write_leaves_no_temp_file(tmp_path):
+    path = tmp_path / "snap.json"
+    app._write_json_atomic(str(path), {"a": 1})
+    app._write_json_atomic(str(path), {"a": 2})
+    assert app.json.loads(path.read_text()) == {"a": 2}
+    assert [p.name for p in tmp_path.iterdir()] == ["snap.json"]
