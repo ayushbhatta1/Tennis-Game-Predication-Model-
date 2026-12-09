@@ -18,12 +18,10 @@ Output: model/props_store.pkl
 
 import csv
 import glob
-import math
 import os
 import pickle
 import re
 from collections import defaultdict
-from datetime import datetime
 
 import numpy as np
 
@@ -216,10 +214,8 @@ def build_props_store():
         with open(feature_store_path, "rb") as f:
             fs = pickle.load(f)
         elo = fs.get("elo", {})
-        surface_elo = fs.get("surface_elo", {})
         print(f"  {len(elo)} player ELO ratings loaded")
     else:
-        surface_elo = {}
         print("  No feature store found — will use default ELO")
 
     processed = 0
@@ -474,7 +470,7 @@ def _compute_tour_averages(player_history):
     all_bp_won = []
     all_sets = []
 
-    for pid, history in player_history.items():
+    for _pid, history in player_history.items():
         for m in history:
             svpt = m.get("serve_points", 0)
             if svpt > 0:
@@ -504,14 +500,14 @@ def _compute_tour_averages(player_history):
 
 def _print_surface_stats(surface_factors, game_total_lookup, avg_svpt):
     """Print calibration summary."""
-    print(f"\n  Surface Factors (relative to Hard):")
+    print("\n  Surface Factors (relative to Hard):")
     for surface, f in sorted(surface_factors.items()):
         print(f"    {surface:8s}: ace_mult={f['ace_mult']:.3f}  df_mult={f['df_mult']:.3f}  "
               f"tb_rate/set={f['tb_rate_per_set']:.3f}")
 
     print(f"\n  Avg serve points per service game: {avg_svpt:.2f}")
 
-    print(f"\n  Game Total Lookup (sample):")
+    print("\n  Game Total Lookup (sample):")
     for key in sorted(game_total_lookup.keys())[:12]:
         v = game_total_lookup[key]
         print(f"    {str(key):35s}: mean={v['mean']:.1f}  std={v['std']:.1f}  n={v['n']}")
@@ -924,9 +920,6 @@ def predict_sets_won(p_win_prob, best_of):
     """
     if best_of == 3:
         # P(win 0 sets) = P(lose in straight sets) ≈ (1-p)^2
-        p_win_0 = (1 - p_win_prob) ** 2
-        p_win_1 = 2 * p_win_prob * (1 - p_win_prob)  # lose in 3
-        p_win_2 = p_win_prob  # win the match (2 sets needed)
         # But winning requires winning 2 sets:
         # Actually: P(win 2 sets) = p_win_prob, P(win 1 set) = 1-p_win_prob * P(go 3 sets)
         # Simpler: E[sets won] = 2*p_win + 1*(1-p_win)*(1-P(straight set loss))
@@ -1380,7 +1373,7 @@ def build_props_parlay(all_edges, num_legs=8, max_per_match=2):
 def print_slate_results(results):
     """Pretty-print prediction results."""
     print(f"\n{'='*80}")
-    print(f"  UNDERDOG FANTASY PROPS PREDICTIONS")
+    print("  UNDERDOG FANTASY PROPS PREDICTIONS")
     print(f"{'='*80}")
 
     for match in results["matches"]:
@@ -1418,7 +1411,7 @@ def print_slate_results(results):
 
     # All edges ranked
     print(f"\n{'='*80}")
-    print(f"  ALL EDGES RANKED BY CONFIDENCE")
+    print("  ALL EDGES RANKED BY CONFIDENCE")
     print(f"{'='*80}")
     for i, edge in enumerate(results["all_edges"][:20], 1):
         print(f"  {i:2d}. {edge['player']:<20s} {edge['prop_type']:<22s} "

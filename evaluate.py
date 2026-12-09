@@ -103,7 +103,6 @@ def get_model_predictions(X_test, test_meta):
 
     # CatBoost / LightGBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
-    CAT_COLS_ABS = {17, 44, 50, 51, 52}
     if os.path.exists(gbm_path):
         with open(gbm_path, "rb") as f:
             gbm_data = pickle.load(f)

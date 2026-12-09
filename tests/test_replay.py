@@ -57,8 +57,9 @@ def test_fit_and_reload_checkpoint(tmp_path, monkeypatch):
 
 def test_calendar_month_window(monkeypatch):
     pytest.importorskip("torch")
-    import app
     from datetime import datetime, timezone
+
+    import app
 
     class FrozenDate(datetime):
         @classmethod

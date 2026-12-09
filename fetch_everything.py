@@ -7,15 +7,15 @@ Also fetches teams/players data and any other useful metadata.
 import json
 import os
 import time
+
 import requests
 
-from dotenv import load_dotenv
+from config import SPORTSGAMEODDS_API_KEY
 
-load_dotenv()
-# Never commit the key: put SGO_API_KEY in .env (see .env.example).
-API_KEY = os.getenv("SGO_API_KEY")
-if not API_KEY or API_KEY.strip() == "API_ key":
-    raise SystemExit("Set SGO_API_KEY in your environment or .env first.")
+# Never commit the key: put SPORTSGAMEODDS_API_KEY in .env (see .env.example).
+API_KEY = SPORTSGAMEODDS_API_KEY
+if not API_KEY:
+    raise SystemExit("Set SPORTSGAMEODDS_API_KEY in your environment or .env first.")
 HEADERS = {"X-Api-Key": API_KEY}
 BASE = "https://api.sportsgameodds.com/v2"
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
@@ -187,7 +187,7 @@ def main():
     print("\n[3/4] Fetching all upcoming events...")
     upcoming = []
     cursor = None
-    for page in range(20):
+    for _page in range(20):
         params = {
             "sportID": "TENNIS",
             "startsAfter": "2026-03-18T00:00:00.000Z",
@@ -225,7 +225,7 @@ def main():
             pass
 
     print(f"\n{'=' * 60}")
-    print(f"DONE!")
+    print("DONE!")
     print(f"Total historical events: {total_events:,}")
     print(f"Upcoming events: {len(upcoming)}")
     print(f"Teams/Players: {len(teams)}")

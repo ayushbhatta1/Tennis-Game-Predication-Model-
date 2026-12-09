@@ -7,20 +7,22 @@ Build Training Data — combine historical + API matches into training arrays.
 - Random home/away assignment with deterministic hash
 """
 
+import hashlib
 import json
 import os
 import pickle
-import hashlib
 
 import numpy as np
 
 from feature_engine import (
-    build_feature_vector, flip_features, extract_odds_features_from_event,
-    NUM_FEATURES, FEATURE_NAMES
+    FEATURE_NAMES,
+    NUM_FEATURES,
+    build_feature_vector,
+    extract_odds_features_from_event,
+    flip_features,
 )
-from player_resolver import load_mapping, get_sackmann_id
-from build_feature_store import FeatureStoreBuilder, load_players, load_rankings
 from nn_model import determine_winner
+from player_resolver import get_sackmann_id, load_mapping
 from splits import chronological_order, is_holdout
 
 BASE_DIR = os.path.dirname(__file__)
@@ -124,11 +126,6 @@ def build_api_samples(store):
     files = sorted(globmod.glob(os.path.join(CACHE_DIR, "events_*.json")))
 
     print(f"  Processing {len(files)} API cache files...")
-
-    # Rebuild a live FeatureStoreBuilder from the stored state
-    # We need it to look up player stats for API players via their Sackmann IDs
-    players = store["players"]
-    rankings = store["rankings"]
 
     X, y, meta = [], [], []
     matched = 0
@@ -279,7 +276,7 @@ def _lookup_player_stats(store, player_id, opponent_id, date_str, surface):
 
     # Rankings
     rankings_list = store["rankings"].get(player_id, [])
-    from build_feature_store import get_ranking_at_date, get_rank_momentum, get_peak_rank
+    from build_feature_store import get_peak_rank, get_rank_momentum, get_ranking_at_date
     rank, points = get_ranking_at_date(rankings_list, date_str)
     momentum = get_rank_momentum(rankings_list, date_str)
     peak = get_peak_rank(rankings_list, date_str)
@@ -464,7 +461,7 @@ def build_training_data():
     with open(os.path.join(MODEL_DIR, "feature_names.json"), "w") as f:
         json.dump(FEATURE_NAMES, f)
 
-    print(f"\nSaved to model/train_X.npy, train_y.npy, test_X.npy, test_y.npy")
+    print("\nSaved to model/train_X.npy, train_y.npy, test_X.npy, test_y.npy")
     print(f"Feature names: model/feature_names.json ({NUM_FEATURES} features)")
 
     return X_train, y_train, X_test, y_test

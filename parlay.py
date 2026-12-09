@@ -6,6 +6,7 @@ honest expected value calculations, and bankroll management.
 """
 
 from itertools import combinations
+
 from predictor import american_to_probability
 
 

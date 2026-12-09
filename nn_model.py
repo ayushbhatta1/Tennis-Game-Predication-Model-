@@ -5,12 +5,14 @@ Trains a neural network on historical match data with features extracted
 from odds markets, then predicts upcoming matches.
 """
 
+import glob
 import json
 import os
-import glob
 import tempfile
-import numpy as np
 from datetime import date
+
+import numpy as np
+
 
 # Feature extraction
 def american_to_prob(odds_str):
@@ -280,6 +282,7 @@ def train_model(*, model_dir=None, epochs=200):
     import torch
     import torch.nn as nn
     from torch.utils.data import DataLoader, TensorDataset
+
     from nn_predict import TennisNet
 
     torch.manual_seed(42)

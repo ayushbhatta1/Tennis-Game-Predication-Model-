@@ -158,16 +158,15 @@ def calculate_prediction(event, use_opening=False):
 
     # --- Signal 1: Fair Odds (vig-removed, best single signal) ---
     home_fair_prob = american_to_probability(odds_data["home"]["fair_odds"])
-    away_fair_prob = american_to_probability(odds_data["away"]["fair_odds"])
 
     # --- Signal 2: Bookmaker Consensus ---
     home_bk_probs = []
     away_bk_probs = []
-    for bk, odds_str in odds_data["home"]["by_bookmaker"].items():
+    for odds_str in odds_data["home"]["by_bookmaker"].values():
         p = american_to_probability(odds_str)
         if p:
             home_bk_probs.append(p)
-    for bk, odds_str in odds_data["away"]["by_bookmaker"].items():
+    for odds_str in odds_data["away"]["by_bookmaker"].values():
         p = american_to_probability(odds_str)
         if p:
             away_bk_probs.append(p)
@@ -309,7 +308,7 @@ def find_value_bets(odds_data, home_prob, away_prob, prediction):
     if mega_home is None:
         return value_bets
 
-    for side, odds_prob, player_info in [
+    for side, _odds_prob, player_info in [
         ("home", home_prob, prediction["home"]),
         ("away", away_prob, prediction["away"]),
     ]:

@@ -15,10 +15,10 @@ import json
 import os
 import pickle
 import time
-import warnings
 
 import numpy as np
 from sklearn.metrics import accuracy_score, log_loss
+
 from splits import temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

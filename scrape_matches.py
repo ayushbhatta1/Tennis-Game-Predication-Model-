@@ -25,13 +25,13 @@ import os
 import re
 import sys
 import time
-import traceback
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import quote
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
 
 import requests
 from bs4 import BeautifulSoup
+
+from config import ODDS_API_KEY
 
 # ---------------------------------------------------------------------------
 # Config
@@ -40,7 +40,6 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(BASE_DIR, "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
-ODDS_API_KEY = os.environ.get("ODDS_API_KEY", "")
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
 
 # ESPN public API (primary data source — no key required, returns JSON)
@@ -489,13 +488,13 @@ def _prob_to_american(prob: float) -> str:
 def _compute_fair_odds(side_bk: Dict[str, str], opp_bk: Dict[str, str]) -> str:
     """Compute vig-removed fair odds from bookmaker odds."""
     probs = []
-    for bk, odds_str in side_bk.items():
+    for _bk, odds_str in side_bk.items():
         p = _american_to_prob(odds_str)
         if p:
             probs.append(p)
 
     opp_probs = []
-    for bk, odds_str in opp_bk.items():
+    for _bk, odds_str in opp_bk.items():
         p = _american_to_prob(odds_str)
         if p:
             opp_probs.append(p)
@@ -584,7 +583,6 @@ def _fetch_espn_tennis(date_str: str) -> List[Dict]:
                 for grp in groupings:
                     # The grouping tells us Men's/Women's Singles
                     grp_name = grp.get("displayName", "")
-                    grp_slug = grp.get("slug", "")
                     for comp in grp.get("competitions", []):
                         comp_id = comp.get("id", "")
                         if comp_id in seen_ids:
@@ -650,7 +648,6 @@ def _parse_espn_competition(
     # Status
     status_obj = comp.get("status", {})
     status_type = status_obj.get("type", {})
-    status_name = status_type.get("name", "")
     completed = status_type.get("completed", False)
     state = status_type.get("state", "")  # "pre", "in", "post"
     started = state in ("in", "post")
@@ -725,7 +722,7 @@ def _fetch_flashscore_page(url: str, retries: int = 3) -> Optional[str]:
             if resp.status_code == 200:
                 return resp.text
             if resp.status_code == 403:
-                print(f"  [Flashscore] 403 Forbidden — may need different approach")
+                print("  [Flashscore] 403 Forbidden — may need different approach")
                 return None
             print(f"  [Flashscore] HTTP {resp.status_code} (attempt {attempt + 1})")
         except Exception as e:
@@ -924,7 +921,6 @@ def _fetch_api_tennis_free(date_str: str) -> List[Dict]:
     try:
         # Try the open Flashscore API (JSON endpoint)
         # This is an undocumented but commonly used endpoint
-        url = f"https://flashlive-data.p.rapidapi.com/v1/events/list"
         # This requires a RapidAPI key, so skip if not available
         # Instead, try the basic Flashscore HTML
         pass
@@ -1066,7 +1062,7 @@ def _match_odds(home_name: str, away_name: str, odds_lookup: Dict) -> Optional[D
         return _swap_odds_home_away(odds)
 
     # Fuzzy match: try matching by last name
-    for okey, odata in odds_lookup.items():
+    for _okey, odata in odds_lookup.items():
         oh = odata.get("home_team", "")
         oa = odata.get("away_team", "")
         if _names_match(home_name, oh) and _names_match(away_name, oa):
@@ -1158,7 +1154,7 @@ def fetch_matches_for_date(date_str: str) -> List[Dict]:
     # Step 2d: If still no match data, create events from odds data alone
     if not raw_matches and odds_lookup:
         print("  No scrape data — building events from odds data alone...")
-        for key, odata in odds_lookup.items():
+        for _key, odata in odds_lookup.items():
             raw_matches.append({
                 "home": odata["home_team"],
                 "away": odata["away_team"],
@@ -1195,7 +1191,7 @@ def fetch_matches_for_date(date_str: str) -> List[Dict]:
     with_odds = [e for e in events if e.get("odds")]
 
     print(f"\n{'='*60}")
-    print(f"SCRAPE COMPLETE")
+    print("SCRAPE COMPLETE")
     print(f"  Total matches:  {len(events)}")
     print(f"  ATP:            {len(atp)}")
     print(f"  WTA:            {len(wta)}")
@@ -1338,7 +1334,7 @@ def main():
     print(f"\n  Total: {len(events)} matches")
 
     # Verify pipeline compatibility
-    print(f"\n  Pipeline compatibility check:")
+    print("\n  Pipeline compatibility check:")
     good = 0
     for event in events:
         has_eid = bool(event.get("eventID"))

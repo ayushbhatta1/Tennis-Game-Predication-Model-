@@ -8,16 +8,13 @@ Replaces nn_predict.py. Uses the full ensemble pipeline:
   4. Return ensemble prediction with temperature scaling + clipping
 """
 
-import json
 import os
 import pickle
 
 import numpy as np
 
-from feature_engine import (
-    build_feature_vector, extract_odds_features_from_event, NUM_FEATURES
-)
-from player_resolver import load_mapping, get_sackmann_id
+from feature_engine import build_feature_vector, extract_odds_features_from_event
+from player_resolver import get_sackmann_id, load_mapping
 
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")

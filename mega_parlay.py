@@ -14,18 +14,20 @@ Backtest outputs:
   - Optimal confidence thresholds
 """
 
-import json
-import os
 import glob
+import json
+import logging
+import os
 import pickle
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from itertools import combinations
 
 import numpy as np
 
-from predictor import american_to_probability, calculate_prediction
 from nn_model import determine_winner
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(__file__)
 CACHE_DIR = os.path.join(BASE_DIR, "cache")
@@ -63,8 +65,7 @@ def load_xgb_model():
 
 def xgb_predict_event(event, xgb_models, *, opening_only=False):
     """Fast XGBoost prediction for a single event."""
-    from feature_engine import extract_odds_features_from_event, build_feature_vector, NUM_FEATURES
-    from player_resolver import load_mapping, get_sackmann_id
+    from feature_engine import build_feature_vector, extract_odds_features_from_event
 
     if xgb_models is None:
         return None
@@ -256,7 +257,6 @@ def check_parlay_result(parlay, results_map):
     leg_results = []
 
     for leg in parlay["legs"]:
-        eid = leg["event_id"]
         event = leg["event"]
 
         actual = determine_winner(event)
@@ -305,20 +305,20 @@ def backtest_parlays(
         end_date = datetime.now().strftime("%Y-%m-%d")
     if start_date < train_cutoff:
         if not allow_in_sample:
-            print(f"start_date {start_date} is before the model's training "
+            logger.warning(f"start_date {start_date} is before the model's training "
                   f"cutoff ({train_cutoff}); using {train_cutoff} instead. "
                   f"Pass allow_in_sample=True to override.")
             start_date = train_cutoff
         else:
-            print(f"WARNING: dates before {train_cutoff} are in the model's "
+            logger.warning(f"Dates before {train_cutoff} are in the model's "
                   f"training data; their results are in-sample.")
-    print("Loading models...")
+    logger.info("Loading models...")
     xgb_models = load_xgb_model()
     if xgb_models is None:
-        print("ERROR: No XGBoost model found. Run mega_xgb_trainer.py first.")
+        logger.error("No XGBoost model found. Run mega_xgb_trainer.py first.")
         return None
 
-    print("Loading events...")
+    logger.info("Loading events...")
     files = sorted(glob.glob(os.path.join(CACHE_DIR, "events_*.json")))
     all_events = []
     for filepath in files:
@@ -331,7 +331,7 @@ def backtest_parlays(
                 if start_date <= date <= end_date:
                     all_events.append(e)
 
-    print(f"  {len(all_events)} completed events in range")
+    logger.info(f"  {len(all_events)} completed events in range")
 
     # Group events by date
     by_date = defaultdict(list)
@@ -340,10 +340,10 @@ def backtest_parlays(
         by_date[date].append(e)
 
     dates = sorted(by_date.keys())
-    print(f"  {len(dates)} days with matches")
+    logger.info(f"  {len(dates)} days with matches")
 
     # Score all matches
-    print("Scoring matches...")
+    logger.info("Scoring matches...")
     scored_by_date = {}
     total_scored = 0
 
@@ -357,10 +357,10 @@ def backtest_parlays(
                 total_scored += 1
         scored_by_date[date] = day_legs
 
-    print(f"  {total_scored} matches scored across {len(dates)} days")
+    logger.info(f"  {total_scored} matches scored across {len(dates)} days")
 
     # Build and evaluate parlays day by day
-    print(f"\nBacktesting (min_confidence={min_confidence}, {num_legs}-leg, "
+    logger.info(f"\nBacktesting (min_confidence={min_confidence}, {num_legs}-leg, "
           f"top_picks={top_picks}, ${bet_size}/bet)...\n")
 
     total_bets = 0
@@ -447,42 +447,41 @@ def backtest_parlays(
     all_legs_total = sum(len(pr["legs"]) for pr in all_parlay_results)
     leg_accuracy = (all_legs_correct / all_legs_total * 100) if all_legs_total > 0 else 0
 
-    print(f"{'='*60}")
-    print(f"  3-LEG PARLAY BACKTEST RESULTS")
-    print(f"{'='*60}")
-    print(f"  Period:       {start_date} to {end_date}")
-    print(f"  Strategy:     Top {num_legs}-leg parlay per day (min {min_confidence}% conf)")
-    print(f"  Bet size:     ${bet_size:.2f}")
-    print(f"")
-    print(f"  Total bets:   {total_bets}")
-    print(f"  Won:          {total_won} ({win_rate:.1f}%)")
-    print(f"  Wagered:      ${total_wagered:.2f}")
-    print(f"  Payouts:      ${total_payout:.2f}")
-    print(f"  Profit:       ${profit:+.2f}")
-    print(f"  ROI:          {roi:+.1f}%")
-    print(f"")
-    print(f"  Leg accuracy: {all_legs_correct}/{all_legs_total} ({leg_accuracy:.1f}%)")
-    print(f"  Avg odds:     {np.mean([p['decimal_odds'] for p in all_parlay_results]):.2f}x" if all_parlay_results else "")
+    logger.info(f"{'='*60}")
+    logger.info("  3-LEG PARLAY BACKTEST RESULTS")
+    logger.info(f"{'='*60}")
+    logger.info(f"  Period:       {start_date} to {end_date}")
+    logger.info(f"  Strategy:     Top {num_legs}-leg parlay per day (min {min_confidence}% conf)")
+    logger.info(f"  Bet size:     ${bet_size:.2f}")
+    logger.info(f"  Total bets:   {total_bets}")
+    logger.info(f"  Won:          {total_won} ({win_rate:.1f}%)")
+    logger.info(f"  Wagered:      ${total_wagered:.2f}")
+    logger.info(f"  Payouts:      ${total_payout:.2f}")
+    logger.info(f"  Profit:       ${profit:+.2f}")
+    logger.info(f"  ROI:          {roi:+.1f}%")
+    logger.info(f"  Leg accuracy: {all_legs_correct}/{all_legs_total} ({leg_accuracy:.1f}%)")
+    if all_parlay_results:
+        logger.info(f"  Avg odds:     {np.mean([p['decimal_odds'] for p in all_parlay_results]):.2f}x")
 
     # Monthly breakdown
-    print(f"\n  Monthly Breakdown:")
-    print(f"  {'Month':10s} {'Bets':>5s} {'Won':>5s} {'Rate':>6s} {'Wagered':>9s} {'Payout':>9s} {'P/L':>9s} {'ROI':>7s} {'Legs':>7s}")
+    logger.info("\n  Monthly Breakdown:")
+    logger.info(f"  {'Month':10s} {'Bets':>5s} {'Won':>5s} {'Rate':>6s} {'Wagered':>9s} {'Payout':>9s} {'P/L':>9s} {'ROI':>7s} {'Legs':>7s}")
     for month in sorted(monthly_results.keys()):
         mr = monthly_results[month]
         m_profit = mr["payout"] - mr["wagered"]
         m_roi = (m_profit / mr["wagered"] * 100) if mr["wagered"] > 0 else 0
         m_rate = (mr["won"] / mr["bets"] * 100) if mr["bets"] > 0 else 0
         m_leg_acc = (mr["legs_correct"] / mr["legs_total"] * 100) if mr["legs_total"] > 0 else 0
-        print(f"  {month:10s} {mr['bets']:5d} {mr['won']:5d} {m_rate:5.1f}% "
+        logger.info(f"  {month:10s} {mr['bets']:5d} {mr['won']:5d} {m_rate:5.1f}% "
               f"${mr['wagered']:8.2f} ${mr['payout']:8.2f} ${m_profit:+8.2f} {m_roi:+6.1f}% "
               f"{m_leg_acc:5.1f}%")
 
     # Confidence analysis
-    print(f"\n  Win Rate by Avg Leg Confidence:")
+    logger.info("\n  Win Rate by Avg Leg Confidence:")
     for bucket in sorted(confidence_buckets.keys()):
         cb = confidence_buckets[bucket]
         rate = (cb["won"] / cb["bets"] * 100) if cb["bets"] > 0 else 0
-        print(f"    {bucket}-{bucket+5}%: {cb['won']}/{cb['bets']} ({rate:.1f}%)")
+        logger.info(f"    {bucket}-{bucket+5}%: {cb['won']}/{cb['bets']} ({rate:.1f}%)")
 
     # Best/worst streaks
     if all_parlay_results:
@@ -505,9 +504,9 @@ def backtest_parlays(
             if total_won > 0 else 0
         )
 
-        print(f"\n  Best win streak:  {best_streak}")
-        print(f"  Worst loss streak: {worst_streak}")
-        print(f"  Avg payout (wins): ${avg_payout_on_win:.2f}")
+        logger.info(f"\n  Best win streak:  {best_streak}")
+        logger.info(f"  Worst loss streak: {worst_streak}")
+        logger.info(f"  Avg payout (wins): ${avg_payout_on_win:.2f}")
 
     # Save results
     results = {
@@ -547,7 +546,7 @@ def backtest_parlays(
     out_path = os.path.join(MODEL_DIR, "parlay_backtest.json")
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
-    print(f"\n  Results saved to {out_path}")
+    logger.info(f"\n  Results saved to {out_path}")
 
     return results
 
@@ -599,12 +598,15 @@ def find_todays_parlays(num_legs=3, min_confidence=60, top_picks=8, bankroll=120
 
 
 if __name__ == "__main__":
+    from config import LOG_LEVEL
+
+    logging.basicConfig(level=LOG_LEVEL, format="%(message)s")
     import sys
 
     if len(sys.argv) > 1 and sys.argv[1] == "today":
         result = find_todays_parlays()
         if result and result["parlays"]:
-            print(f"\nTop 3-Leg Parlays for Today:")
+            print("\nTop 3-Leg Parlays for Today:")
             print(f"{'='*60}")
             for i, p in enumerate(result["parlays"][:5], 1):
                 print(f"\n  Parlay #{i} — {p['parlay_odds']} ({p['decimal_odds']:.2f}x)")

@@ -10,19 +10,18 @@ Architecture:
 Inspired by Chapter 6 of "Neural Networks and Deep Learning" (Michael Nielsen)
 """
 
+import glob
 import json
 import os
-import glob
 import pickle
-import numpy as np
 from collections import defaultdict
-from datetime import datetime
 
+import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
-from nn_model import american_to_prob, extract_features, determine_winner
+from nn_model import american_to_prob, determine_winner, extract_features
 from splits import seed_everything, temporal_validation_split
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
@@ -445,7 +444,7 @@ def train_deep_model():
     winner_probs = np.maximum(probs, 1 - probs)
     predicted_correct = ((probs > 0.5) == (labels > 0.5))
 
-    print(f"\nCalibration:")
+    print("\nCalibration:")
     for name, lo, hi in [("50-60", 0.5, 0.6), ("60-70", 0.6, 0.7),
                           ("70-80", 0.7, 0.8), ("80-90", 0.8, 0.9), ("90-100", 0.9, 1.01)]:
         mask = (winner_probs >= lo) & (winner_probs < hi)
@@ -465,7 +464,7 @@ def train_deep_model():
             "num_players": len(player_to_idx),
         }, f)
 
-    print(f"\nDeep model saved to model/tennis_deep.pt")
+    print("\nDeep model saved to model/tennis_deep.pt")
     print(f"Player embeddings: {len(player_to_idx)} players")
 
     return model
