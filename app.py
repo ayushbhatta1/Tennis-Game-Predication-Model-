@@ -245,12 +245,12 @@ def get_predictions():
 
     try:
         events, live, key = _all_events()
-        if events:
+        if live or events:
             with _predictions_lock:
                 if key is None or _predictions_cache["key"] != key:
                     result = _predict_all(events)
                     # Snapshot holds live, all-league predictions only.
-                    if live:
+                    if live and events:
                         _write_json_atomic(SNAPSHOT_PREDICTIONS, result)
                     _predictions_cache.update(key=key, result=result)
                 result = _predictions_cache["result"]
@@ -340,11 +340,11 @@ def get_parlays():
 
     try:
         events, live, key = _all_events()
-        if events:
+        if live or events:
             with_odds = [p for p in map(calculate_prediction, events) if p["has_odds"]]
             # Snapshot holds live, all-league inputs; parlays are rebuilt per
             # league and bankroll on read.
-            if live and _parlay_snapshot["key"] != key:
+            if live and events and _parlay_snapshot["key"] != key:
                 _write_json_atomic(SNAPSHOT_PARLAYS, {"predictions": with_odds})
                 _parlay_snapshot["key"] = key
             return jsonify(_build_parlays(with_odds, league, max_legs, bankroll, offline=not live))
