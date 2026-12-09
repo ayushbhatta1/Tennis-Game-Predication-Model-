@@ -8,9 +8,9 @@ from odds markets, then predicts upcoming matches.
 import json
 import os
 import glob
-import pickle
+import tempfile
 import numpy as np
-from datetime import datetime
+from datetime import date
 
 # Feature extraction
 def american_to_prob(odds_str):
@@ -204,6 +204,8 @@ def load_dataset():
     y = []
     meta = []
 
+    seen_ids = set()
+
     # Two datasets: one with opening odds (honest), one with all data
     for filepath in files:
         with open(filepath) as f:
@@ -227,79 +229,74 @@ def load_dataset():
             if features is None:
                 continue
 
+            event_id = event.get("eventID")
+            if event_id and event_id in seen_ids:
+                continue
+            if event_id:
+                seen_ids.add(event_id)
             X.append(features)
             y.append(winner)
             meta.append({
                 "home": event["teams"]["home"]["names"]["long"],
                 "away": event["teams"]["away"]["names"]["long"],
                 "league": event.get("leagueID"),
-                "date": status.get("startsAt", "")[:10],
+                "date": (status.get("startsAt") or "")[:10],
                 "has_opening": has_opening,
             })
 
     return np.array(X), np.array(y), meta
 
 
-def train_model():
-    """Train the neural network and return results."""
+VALIDATION_START = "2026-02-01"
+HOLDOUT_START = "2026-03-01"
+
+
+def served_probability(raw):
+    """Apply the same temperature and bounds used by the prediction service."""
+    logit = np.log((raw + 1e-6) / (1 - raw + 1e-6))
+    return np.clip(1 / (1 + np.exp(-logit / 2.0)), 0.05, 0.95)
+
+
+def chronological_split(meta):
+    """Require dated matches and reserve opening quotes for forward evaluation."""
+    train, validation, holdout = [], [], []
+    for i, match in enumerate(meta):
+        try:
+            day = date.fromisoformat(match["date"]).isoformat()
+        except (KeyError, ValueError, TypeError):
+            continue
+        if day < VALIDATION_START:
+            train.append(i)
+        elif match["has_opening"]:
+            (validation if day < HOLDOUT_START else holdout).append(i)
+    if not train or not validation or not holdout:
+        raise ValueError("Need dated training matches before February 2026, "
+                         "opening quotes in February, and opening quotes from March onward.")
+    return train, validation, holdout
+
+
+def train_model(*, model_dir=None, epochs=200):
+    """Select an epoch on February validation loss, then evaluate the March holdout."""
     import torch
     import torch.nn as nn
     from torch.utils.data import DataLoader, TensorDataset
+    from nn_predict import TennisNet
 
-    print("Loading dataset...")
+    torch.manual_seed(42)
     X, y, meta = load_dataset()
-    print(f"Dataset: {len(X)} matches, {sum(y)} home wins ({sum(y)/len(y)*100:.1f}%)")
+    train, validation, holdout = chronological_split(meta)
+    X_train, y_train = X[train], y[train]
+    X_valid, y_valid = X[validation], y[validation]
+    X_test, y_test = X[holdout], y[holdout]
+    print(f"Training {len(train)} | validation {len(validation)} | holdout {len(holdout)}")
 
-    # Split: train on data before Feb 2026 (mostly closing odds, big dataset)
-    # Test on Feb-Mar 2026 data that has opening odds (honest evaluation)
-    opening_mask = np.array([m["has_opening"] for m in meta])
-    date_mask = np.array([m["date"] >= "2026-02-01" for m in meta])
-
-    # Train: everything that ISN'T in the honest test set
-    honest_test_mask = opening_mask & date_mask
-    train_mask = ~honest_test_mask
-
-    # Also do a time-based honest split: train on opening odds before Mar,
-    # test on March opening odds
-    march_mask = np.array([m["date"] >= "2026-03-01" for m in meta])
-    feb_opening_mask = opening_mask & date_mask & ~march_mask
-    mar_opening_mask = opening_mask & march_mask
-
-    X_train, y_train = X[train_mask], y[train_mask]
-    X_test, y_test = X[honest_test_mask], y[honest_test_mask]
-    X_honest, y_honest = X[mar_opening_mask], y[mar_opening_mask]
-
-    print(f"Train: {len(X_train)} (mostly closing odds)")
-    print(f"Test (all opening odds): {len(X_test)}")
-    print(f"Test (March only, strictest): {len(X_honest)}")
-
-    # Normalize features
     mean = X_train.mean(axis=0)
     std = X_train.std(axis=0)
-    std[std == 0] = 1  # avoid division by zero
+    std[std == 0] = 1
     X_train_norm = (X_train - mean) / std
+    X_valid_norm = torch.FloatTensor((X_valid - mean) / std)
+    valid_targets = torch.FloatTensor(y_valid).unsqueeze(1)
     X_test_norm = (X_test - mean) / std
-    X_honest_norm = (X_honest - mean) / std
-
-    # PyTorch model
-    class TennisNet(nn.Module):
-        def __init__(self, input_size):
-            super().__init__()
-            self.net = nn.Sequential(
-                nn.Linear(input_size, 64),
-                nn.ReLU(),
-                nn.Dropout(0.3),
-                nn.Linear(64, 32),
-                nn.ReLU(),
-                nn.Dropout(0.2),
-                nn.Linear(32, 16),
-                nn.ReLU(),
-                nn.Linear(16, 1),
-                nn.Sigmoid(),
-            )
-
-        def forward(self, x):
-            return self.net(x)
 
     model = TennisNet(X_train_norm.shape[1])
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001, weight_decay=1e-4)
@@ -316,7 +313,7 @@ def train_model():
     best_loss = float("inf")
     patience = 0
 
-    for epoch in range(200):
+    for epoch in range(epochs):
         model.train()
         total_loss = 0
         for batch_X, batch_y in loader:
@@ -329,21 +326,14 @@ def train_model():
 
         avg_loss = total_loss / len(loader)
 
+        model.eval()
+        with torch.no_grad():
+            validation_loss = criterion(model(X_valid_norm), valid_targets).item()
         if epoch % 20 == 0:
-            model.eval()
-            with torch.no_grad():
-                test_pred = model(torch.FloatTensor(X_test_norm))
-                test_acc = ((test_pred.numpy().flatten() > 0.5) == y_test).mean()
-                if len(X_honest) > 0:
-                    honest_pred = model(torch.FloatTensor(X_honest_norm))
-                    honest_acc = ((honest_pred.numpy().flatten() > 0.5) == y_honest).mean()
-                else:
-                    honest_acc = 0
-            print(f"  Epoch {epoch:3d} | Loss: {avg_loss:.4f} | Test acc: {test_acc*100:.1f}% | Honest acc: {honest_acc*100:.1f}%")
+            print(f"Epoch {epoch}: train loss {avg_loss:.4f}, validation loss {validation_loss:.4f}")
 
-        # Early stopping
-        if avg_loss < best_loss - 0.001:
-            best_loss = avg_loss
+        if validation_loss < best_loss - 0.001:
+            best_loss = validation_loss
             patience = 0
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
         else:
@@ -358,19 +348,10 @@ def train_model():
 
     # Final evaluation
     with torch.no_grad():
-        # All 2026 test
-        test_probs = model(torch.FloatTensor(X_test_norm)).numpy().flatten()
+        # Holdout, first accessed after checkpoint selection
+        test_probs = served_probability(model(torch.FloatTensor(X_test_norm)).numpy().flatten())
         test_preds = test_probs > 0.5
         test_acc = (test_preds == y_test).mean()
-
-        # Honest test (opening odds only)
-        if len(X_honest) > 0:
-            honest_probs = model(torch.FloatTensor(X_honest_norm)).numpy().flatten()
-            honest_preds = honest_probs > 0.5
-            honest_acc = (honest_preds == y_honest).mean()
-        else:
-            honest_acc = 0
-            honest_probs = np.array([])
 
         # Train accuracy
         train_probs = model(torch.FloatTensor(X_train_norm)).numpy().flatten()
@@ -379,12 +360,6 @@ def train_model():
     # Baseline comparison (just using fair odds prob > 0.5)
     baseline_test = (X_test[:, 0] > 0.5) == y_test
     baseline_acc = baseline_test.mean()
-    if len(X_honest) > 0:
-        baseline_honest = (X_honest[:, 0] > 0.5) == y_honest
-        baseline_honest_acc = baseline_honest.mean()
-    else:
-        baseline_honest_acc = 0
-
     # Calibration
     calibration = {}
     for bucket_name, lo, hi in [("50-60", 0.5, 0.6), ("60-70", 0.6, 0.7),
@@ -409,37 +384,31 @@ def train_model():
     results = {
         "train_size": len(X_train),
         "test_size": len(X_test),
-        "honest_test_size": len(X_honest),
+        "honest_test_size": len(X_test),
+        "validation_size": len(X_valid),
         "train_acc": round(train_acc * 100, 1),
         "test_acc": round(test_acc * 100, 1),
-        "honest_acc": round(honest_acc * 100, 1),
+        "honest_acc": round(test_acc * 100, 1),
         "baseline_acc": round(baseline_acc * 100, 1),
-        "baseline_honest_acc": round(baseline_honest_acc * 100, 1),
-        "improvement": round((honest_acc - baseline_honest_acc) * 100, 1) if len(X_honest) > 0 else 0,
+        "baseline_honest_acc": round(baseline_acc * 100, 1),
+        "improvement": round((test_acc - baseline_acc) * 100, 1),
         "calibration": calibration,
         "num_features": X_train.shape[1],
     }
 
-    # Save model + normalization params
-    model_dir = os.path.join(os.path.dirname(__file__), "model")
+    # Publish weights, normalization and the holdout boundary together.
+    model_dir = model_dir or os.path.join(os.path.dirname(__file__), "model")
     os.makedirs(model_dir, exist_ok=True)
-    torch.save(model.state_dict(), os.path.join(model_dir, "tennis_nn.pt"))
-    with open(os.path.join(model_dir, "norm_params.pkl"), "wb") as f:
-        pickle.dump({"mean": mean, "std": std, "input_size": X_train.shape[1]}, f)
-
-    print(f"\n{'='*50}")
-    print(f"RESULTS")
-    print(f"{'='*50}")
-    print(f"Train accuracy:           {results['train_acc']}% ({len(X_train)} matches)")
-    print(f"Test accuracy (all 2026): {results['test_acc']}% ({len(X_test)} matches)")
-    print(f"Test accuracy (opening):  {results['honest_acc']}% ({len(X_honest)} matches)")
-    print(f"Baseline (fair odds):     {results['baseline_honest_acc']}% (opening odds)")
-    print(f"NN improvement:           {results['improvement']:+.1f}%")
-    print(f"\nCalibration:")
-    for bucket, data in calibration.items():
-        if data["total"] > 0:
-            print(f"  {bucket}%: pred {data['avg_predicted_pct']}% -> actual {data['actual_pct']}% ({data['total']})")
-    print(f"\nModel saved to model/tennis_nn.pt")
+    with tempfile.NamedTemporaryFile(dir=model_dir, delete=False) as tmp:
+        tmp_path = tmp.name
+    try:
+        torch.save({"state_dict": model.state_dict(), "mean": torch.tensor(mean),
+                    "std": torch.tensor(std), "holdout_start": HOLDOUT_START}, tmp_path)
+        os.replace(tmp_path, os.path.join(model_dir, "tennis_nn.pt"))
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+    print(f"Holdout accuracy: {test_acc:.1%}; matched opening-favorite baseline: {baseline_acc:.1%}")
 
     return results, model, mean, std
 
@@ -447,38 +416,11 @@ def train_model():
 def predict_match(event, model=None, mean=None, std=None):
     """Predict a single match using the trained NN."""
     import torch
-    import torch.nn as nn
-
-    # Load model if not provided
     if model is None:
-        model_dir = os.path.join(os.path.dirname(__file__), "model")
-        with open(os.path.join(model_dir, "norm_params.pkl"), "rb") as f:
-            params = pickle.load(f)
-        mean = params["mean"]
-        std = params["std"]
-        input_size = params["input_size"]
-
-        class TennisNet(nn.Module):
-            def __init__(self, input_size):
-                super().__init__()
-                self.net = nn.Sequential(
-                    nn.Linear(input_size, 64),
-                    nn.ReLU(),
-                    nn.Dropout(0.3),
-                    nn.Linear(64, 32),
-                    nn.ReLU(),
-                    nn.Dropout(0.2),
-                    nn.Linear(32, 16),
-                    nn.ReLU(),
-                    nn.Linear(16, 1),
-                    nn.Sigmoid(),
-                )
-            def forward(self, x):
-                return self.net(x)
-
-        model = TennisNet(input_size)
-        model.load_state_dict(torch.load(os.path.join(model_dir, "tennis_nn.pt")))
-        model.eval()
+        from nn_predict import load_nn_model
+        model, mean, std = load_nn_model()
+        if model is None:
+            return None
 
     features = extract_features(event)
     if features is None:

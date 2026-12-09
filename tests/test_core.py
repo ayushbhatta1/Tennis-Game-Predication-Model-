@@ -130,3 +130,15 @@ def test_match_backtest_uses_opening_odds_and_avoids_final_store(monkeypatch):
     assert report["summary"]["total_matches"] == 1
     assert report["summary"]["total_value_bets"] == 1
     assert report["value_bets"][0]["odds"] == "+120"
+
+
+def test_replay_scores_each_settled_dated_event_once():
+    from backtester import analyze_events
+
+    unfinished, cancelled, undated, settled = [_historical_event() for _ in range(4)]
+    unfinished["status"]["completed"] = False
+    cancelled["status"]["cancelled"] = True
+    undated["status"]["startsAt"] = None
+
+    report = analyze_events([unfinished, cancelled, undated, settled, settled])
+    assert report["summary"]["total_matches"] == 1
