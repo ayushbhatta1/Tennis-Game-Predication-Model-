@@ -43,3 +43,38 @@ def test_backtest_error_is_generic_and_logged(monkeypatch, caplog, period, targe
     assert resp.status_code == 500
     assert resp.get_json() == {"success": False, "error": "Backtest failed"}
     assert "secret internal detail" in caplog.text
+
+
+def _boom(exc):
+    def raise_(*a, **k):
+        raise exc("secret internal detail")
+    return raise_
+
+
+def test_live_error_is_generic_and_logged(monkeypatch, caplog):
+    monkeypatch.setattr(app, "is_api_live", lambda: True)
+    monkeypatch.setattr(app.requests, "get", _boom(app.requests.ConnectionError))
+    resp = app.app.test_client().get("/api/live")
+    assert resp.status_code == 502
+    assert resp.get_json() == {"success": False, "error": "Live data unavailable"}
+    assert "secret internal detail" in caplog.text
+
+
+def test_mega_parlay_error_is_generic_and_logged(monkeypatch, caplog):
+    monkeypatch.setattr(app, "find_todays_parlays", _boom(RuntimeError))
+    resp = app.app.test_client().get("/api/mega-parlays")
+    assert resp.status_code == 500
+    assert resp.get_json() == {"success": False, "error": "Parlay search failed"}
+    assert "secret internal detail" in caplog.text
+
+
+@pytest.mark.parametrize("exc, status, message", [
+    (FileNotFoundError, 404, "Props model not available"),
+    (RuntimeError, 500, "Props prediction failed"),
+])
+def test_props_error_is_generic_and_logged(monkeypatch, caplog, exc, status, message):
+    monkeypatch.setattr(app, "props_predict_slate", _boom(exc))
+    resp = app.app.test_client().post("/api/props-parlay", json={"matches": []})
+    assert resp.status_code == status
+    assert resp.get_json() == {"success": False, "error": message}
+    assert "secret internal detail" in caplog.text

@@ -227,8 +227,9 @@ def get_live():
         events = resp.json().get("data", [])
         predictions = [calculate_prediction(e) for e in events]
         return jsonify({"success": True, "predictions": predictions})
-    except requests.RequestException as e:
-        return jsonify({"success": False, "error": str(e)}), 502
+    except requests.RequestException:
+        logger.exception("Live events fetch failed")
+        return jsonify({"success": False, "error": "Live data unavailable"}), 502
 
 
 @app.route("/api/backtest")
@@ -342,8 +343,9 @@ def get_mega_parlays():
         if result:
             return jsonify({"success": True, **result})
         return jsonify({"success": False, "error": "No data available"})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("Mega parlay search failed")
+        return jsonify({"success": False, "error": "Parlay search failed"}), 500
 
 
 @app.route("/api/parlay-backtest")
@@ -385,10 +387,12 @@ def get_props_parlay():
     try:
         results = props_predict_slate(data["matches"])
         return jsonify({"success": True, **results})
-    except FileNotFoundError as e:
-        return jsonify({"success": False, "error": str(e)}), 404
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except FileNotFoundError:
+        logger.exception("Props model files missing")
+        return jsonify({"success": False, "error": "Props model not available"}), 404
+    except Exception:
+        logger.exception("Props prediction failed")
+        return jsonify({"success": False, "error": "Props prediction failed"}), 500
 
 
 @app.route("/backtest")
