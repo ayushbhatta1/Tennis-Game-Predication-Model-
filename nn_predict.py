@@ -63,7 +63,7 @@ def load_nn_model():
     return _model, _mean, _std
 
 
-def nn_predict_event(event):
+def nn_predict_event(event, *, use_opening=False):
     """
     Run NN prediction on a single event.
     Returns dict with home/away win probabilities, or None if can't predict.
@@ -72,9 +72,7 @@ def nn_predict_event(event):
     if model is None:
         return None
 
-    # Use opening odds for live/upcoming (they ARE the current pre-match odds)
-    # For upcoming events, fairOdds IS the pre-match odds
-    features = extract_features(event, use_opening=False)
+    features = extract_features(event, use_opening=use_opening)
     if features is None:
         return None
 

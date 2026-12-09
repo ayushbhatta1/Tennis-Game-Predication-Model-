@@ -234,12 +234,8 @@ def analyze_events(events):
     value_wins = 0
 
     for event in events:
-        # Determine if opening odds are available
-        odds_obj = event.get("odds", {})
-        hml = odds_obj.get("points-home-game-ml-home", {})
-        has_opening = bool(hml.get("openFairOdds"))
-
-        prediction = calculate_prediction(event, use_opening=has_opening)
+        # Historical events need a usable opening moneyline on both sides.
+        prediction = calculate_prediction(event, use_opening=True)
         if not prediction["has_odds"]:
             continue
 
@@ -261,16 +257,15 @@ def analyze_events(events):
         if is_correct:
             correct += 1
 
-        if has_opening:
-            total_with_opening += 1
-            if is_correct:
-                correct_with_opening += 1
+        total_with_opening += 1
+        if is_correct:
+            correct_with_opening += 1
 
         # NN prediction
         nn_pred = None
         nn_correct_flag = None
         if has_nn and out_of_sample:
-            nn_pred = nn_predict_event(event)
+            nn_pred = nn_predict_event(event, use_opening=True)
             if nn_pred:
                 nn_winner = nn_pred["nn_winner"]
                 nn_is_correct = nn_winner == actual_winner
@@ -279,10 +274,9 @@ def analyze_events(events):
                     nn_correct += 1
                 nn_correct_flag = nn_is_correct
 
-                if has_opening:
-                    nn_opening_total += 1
-                    if nn_is_correct:
-                        nn_opening_correct += 1
+                nn_opening_total += 1
+                if nn_is_correct:
+                    nn_opening_correct += 1
 
                 # NN calibration
                 nn_wp = max(nn_pred["nn_home_prob"], nn_pred["nn_away_prob"])
@@ -315,7 +309,7 @@ def analyze_events(events):
         mega_correct_flag = None
         if has_mega and mega_predict_match and out_of_sample:
             try:
-                mega_pred = mega_predict_match(event)
+                mega_pred = mega_predict_match(event, use_opening=True)
             except Exception:
                 pass
             if mega_pred:
@@ -359,7 +353,7 @@ def analyze_events(events):
                 prediction.update(nn_pred)
             if mega_pred:
                 prediction.update(mega_pred)
-            odds_data = extract_odds_data(event, use_opening=has_opening)
+            odds_data = extract_odds_data(event, use_opening=True)
             if odds_data:
                 prediction["value_bets"] = find_value_bets(
                     odds_data, prediction["home"]["win_prob"] / 100,
@@ -388,7 +382,7 @@ def analyze_events(events):
             "correct": is_correct,
             "confidence": confidence,
             "upset": not is_correct and winner_prob >= 60,
-            "has_opening_odds": has_opening,
+            "has_opening_odds": True,
             "nn_correct": nn_correct_flag,
             "nn_prob": max(nn_pred["nn_home_prob"], nn_pred["nn_away_prob"]) if nn_pred else None,
             "mega_correct": mega_correct_flag,
