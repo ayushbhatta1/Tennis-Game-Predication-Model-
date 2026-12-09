@@ -21,5 +21,7 @@ jobs:
           python -m pip install "pytest>=8" "ruff==0.17.6"
       - name: Ruff
         run: ruff check .
+      - name: Colour contrast (WCAG AA)
+        run: python scripts/check_contrast.py
       - name: Pytest
         run: python -m pytest -q
