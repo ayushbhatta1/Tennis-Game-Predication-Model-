@@ -6,6 +6,7 @@ Flask app with offline fallback — works with or without API key.
 import json
 import logging
 import os
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -116,6 +117,30 @@ def is_api_live():
 # the league filter is applied in memory.
 UPCOMING_FETCH_LIMIT = 100
 
+# Each upstream /events call is billed per event, so the all-league list is
+# kept in memory for EVENTS_TTL seconds and shared by every endpoint.
+EVENTS_TTL = 180
+_events_cache = {"at": None, "events": None}
+_events_lock = threading.Lock()
+
+# Model output for the event list above, keyed by the list's cache key so a
+# league click reuses it instead of re-running the models.
+_predictions_cache = {"key": None, "result": None}
+_predictions_lock = threading.Lock()
+
+
+def _write_json_atomic(path, obj):
+    """Write JSON via a temp file + os.replace so readers never see half a file."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(obj, f)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
 
 def _filter_league(items, league, key):
     if league and league != "ALL":
@@ -123,43 +148,89 @@ def _filter_league(items, league, key):
     return items
 
 
-def fetch_upcoming_events(league=None, limit=30):
-    """Fetch upcoming tennis events for all leagues, then filter by league.
+def _events_fresh(now):
+    at = _events_cache["at"]
+    return at is not None and now - at < EVENTS_TTL
 
-    Returns (events, live). live is False when the events came from the
-    cached snapshot; the snapshot is only ever written with live data.
+
+def _fetch_live_events():
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    params = {
+        "sportID": "TENNIS",
+        "startsAfter": now,
+        "limit": UPCOMING_FETCH_LIMIT,
+        "includeOdds": "true",
+    }
+    resp = requests.get(f"{API_BASE}/events", headers=HEADERS, params=params, timeout=15)
+    resp.raise_for_status()
+    return resp.json().get("data", [])
+
+
+def _all_events():
+    """All-league upcoming events as (events, live, key).
+
+    Live data is cached for EVENTS_TTL seconds; key identifies the list
+    (fetch time, or the snapshot's mtime offline) for derived caches.
     """
-    events = None
     if is_api_live():
-        try:
-            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            params = {
-                "sportID": "TENNIS",
-                "startsAfter": now,
-                "limit": max(limit, UPCOMING_FETCH_LIMIT),
-                "includeOdds": "true",
-            }
-            resp = requests.get(
-                f"{API_BASE}/events", headers=HEADERS, params=params, timeout=15
-            )
-            resp.raise_for_status()
-            events = resp.json().get("data", [])
-            with open(SNAPSHOT_UPCOMING, "w") as f:
-                json.dump(events, f)
-        except Exception:
-            logger.exception("Live events fetch failed; falling back to cached snapshot")
-            events = None
+        if not _events_fresh(time.monotonic()):
+            with _events_lock:
+                # Another request may have fetched while this one waited.
+                if not _events_fresh(time.monotonic()):
+                    try:
+                        events = _fetch_live_events()
+                        _events_cache.update(at=time.monotonic(), events=events)
+                        _write_json_atomic(SNAPSHOT_UPCOMING, events)
+                    except Exception:
+                        logger.exception("Live events fetch failed; falling back to cached snapshot")
+        if _events_fresh(time.monotonic()):
+            return _events_cache["events"], True, ("live", _events_cache["at"])
 
-    if events is not None:
-        return _filter_league(events, league, "leagueID")[:limit], True
-
-    # Offline: use cached snapshot
+    # Offline: use cached snapshot (only ever written with live data)
     if os.path.exists(SNAPSHOT_UPCOMING):
         with open(SNAPSHOT_UPCOMING) as f:
             events = json.load(f)
-        return _filter_league(events, league, "leagueID")[:limit], False
+        return events, False, ("snapshot", os.path.getmtime(SNAPSHOT_UPCOMING))
 
-    return [], False
+    return [], False, None
+
+
+def fetch_upcoming_events(league=None, limit=30):
+    """Upcoming tennis events for one league (or all), as (events, live)."""
+    events, live, _ = _all_events()
+    return _filter_league(events, league, "leagueID")[:limit], live
+
+
+def _predict_all(events):
+    predictions = []
+    for event in events:
+        pred = calculate_prediction(event)
+        nn_pred = nn_predict_event(event)
+        if nn_pred:
+            pred.update(nn_pred)
+        # Mega ensemble prediction
+        if mega_predict_match and mega_available():
+            try:
+                mega_pred = mega_predict_match(event)
+                if mega_pred:
+                    pred.update(mega_pred)
+            except Exception:
+                logger.exception("Mega ensemble prediction failed for event %s", event.get("eventID"))
+        # Recalculate value bets with ML model data
+        if pred["has_odds"]:
+            odds_data = extract_odds_data(event)
+            if odds_data:
+                home_prob = pred["home"]["win_prob"] / 100
+                away_prob = pred["away"]["win_prob"] / 100
+                pred["value_bets"] = find_value_bets(
+                    odds_data, home_prob, away_prob, pred
+                )
+        predictions.append(pred)
+
+    with_odds = [p for p in predictions if p["has_odds"]]
+    without_odds = [p for p in predictions if not p["has_odds"]]
+    with_odds.sort(key=lambda x: x.get("confidence", 0), reverse=True)
+    return {"success": True, "predictions": with_odds + without_odds}
 
 
 @app.route("/")
@@ -172,50 +243,22 @@ def get_predictions():
     """Return predictions. Falls back to cached snapshot if API is down."""
     league = req.args.get("league", "ALL")
 
-    # Try live first
     try:
-        # Predict every league so the snapshot covers all of them.
-        events, live = fetch_upcoming_events(league=None, limit=UPCOMING_FETCH_LIMIT)
+        events, live, key = _all_events()
         if events:
-            predictions = []
-            for event in events:
-                pred = calculate_prediction(event)
-                nn_pred = nn_predict_event(event)
-                if nn_pred:
-                    pred.update(nn_pred)
-                # Mega ensemble prediction
-                if mega_predict_match and mega_available():
-                    try:
-                        mega_pred = mega_predict_match(event)
-                        if mega_pred:
-                            pred.update(mega_pred)
-                    except Exception:
-                        logger.exception("Mega ensemble prediction failed for event %s", event.get("eventID"))
-                # Recalculate value bets with ML model data
-                if pred["has_odds"]:
-                    odds_data = extract_odds_data(event)
-                    if odds_data:
-                        home_prob = pred["home"]["win_prob"] / 100
-                        away_prob = pred["away"]["win_prob"] / 100
-                        pred["value_bets"] = find_value_bets(
-                            odds_data, home_prob, away_prob, pred
-                        )
-                predictions.append(pred)
-
-            with_odds = [p for p in predictions if p["has_odds"]]
-            without_odds = [p for p in predictions if not p["has_odds"]]
-            with_odds.sort(key=lambda x: x.get("confidence", 0), reverse=True)
-
-            result = {"success": True, "predictions": with_odds + without_odds}
-
-            # Snapshot holds live, all-league predictions only.
-            if live:
-                with open(SNAPSHOT_PREDICTIONS, "w") as f:
-                    json.dump(result, f)
-
-            result["predictions"] = _filter_league(result["predictions"], league, "league")
-            result["offline"] = not live
-            return jsonify(result)
+            with _predictions_lock:
+                if key is None or _predictions_cache["key"] != key:
+                    result = _predict_all(events)
+                    # Snapshot holds live, all-league predictions only.
+                    if live:
+                        _write_json_atomic(SNAPSHOT_PREDICTIONS, result)
+                    _predictions_cache.update(key=key, result=result)
+                result = _predictions_cache["result"]
+            return jsonify({
+                **result,
+                "predictions": _filter_league(result["predictions"], league, "league"),
+                "offline": not live,
+            })
     except Exception:
         logger.exception("Building live predictions failed; falling back to cached predictions")
 
@@ -296,33 +339,41 @@ def get_parlays():
     league = req.args.get("league", "ALL")
 
     try:
-        events, live = fetch_upcoming_events(league=league, limit=40)
+        events, live, key = _all_events()
         if events:
-            predictions = [calculate_prediction(e) for e in events]
-            with_odds = [p for p in predictions if p["has_odds"]]
-            result = find_best_parlays(
-                with_odds, max_legs=max_legs, bankroll=bankroll, top_n=15
-            )
-            full_result = {"success": True, **result}
-
-            # Never overwrite the snapshot with parlays built from fallback data.
-            if live:
-                with open(SNAPSHOT_PARLAYS, "w") as f:
-                    json.dump(full_result, f)
-            full_result["offline"] = not live
-
-            return jsonify(full_result)
+            with_odds = [p for p in map(calculate_prediction, events) if p["has_odds"]]
+            # Snapshot holds live, all-league inputs; parlays are rebuilt per
+            # league and bankroll on read.
+            if live and _parlay_snapshot["key"] != key:
+                _write_json_atomic(SNAPSHOT_PARLAYS, {"predictions": with_odds})
+                _parlay_snapshot["key"] = key
+            return jsonify(_build_parlays(with_odds, league, max_legs, bankroll, offline=not live))
     except Exception:
         logger.exception("Building live parlays failed; falling back to cached parlays")
 
     # Fallback
     if os.path.exists(SNAPSHOT_PARLAYS):
         with open(SNAPSHOT_PARLAYS) as f:
-            result = json.load(f)
-        result["offline"] = True
-        return jsonify(result)
+            snap = json.load(f)
+        if "predictions" in snap:
+            return jsonify(_build_parlays(snap["predictions"], league, max_legs, bankroll, offline=True))
+        # Older snapshot of finished parlays: stakes were sized for its own
+        # bankroll and league, which the response reports as-is.
+        snap["offline"] = True
+        snap["stakes_bankroll"] = snap.get("bankroll")
+        return jsonify(snap)
 
     return jsonify({"success": False, "error": "No API and no cached data"}), 502
+
+
+_parlay_snapshot = {"key": None}
+PARLAY_EVENT_LIMIT = 40
+
+
+def _build_parlays(with_odds, league, max_legs, bankroll, offline):
+    picks = _filter_league(with_odds, league, "league")[:PARLAY_EVENT_LIMIT]
+    result = find_best_parlays(picks, max_legs=max_legs, bankroll=bankroll, top_n=15)
+    return {"success": True, **result, "offline": offline}
 
 
 @app.route("/api/status")
