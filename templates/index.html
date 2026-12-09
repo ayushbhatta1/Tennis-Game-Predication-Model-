@@ -5,22 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tennis Match Predictor</title>
 <style>
-  :root {
-    --bg: #0a0f1a;
-    --card: #111827;
-    --card-hover: #1a2335;
-    --border: #1e293b;
-    --green: #10b981;
-    --green-dim: #065f46;
-    --red: #ef4444;
-    --yellow: #f59e0b;
-    --blue: #3b82f6;
-    --text: #f1f5f9;
-    --text-dim: #94a3b8;
-    --text-muted: #64748b;
-    --accent: #10b981;
-  }
-
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
   body {
@@ -31,7 +15,7 @@
   }
 
   .header {
-    background: linear-gradient(135deg, #064e3b 0%, #0a0f1a 70%);
+    --header-tint: var(--header-tint-predict);
     border-bottom: 1px solid var(--border);
     padding: 1.5rem 2rem;
   }
@@ -61,6 +45,7 @@
     align-items: center;
     justify-content: center;
     font-size: 18px;
+    color: var(--on-accent);
   }
 
   .logo h1 {
@@ -97,7 +82,7 @@
   }
 
   .pill:hover { color: var(--text); }
-  .pill.active { background: var(--green); color: #000; }
+  .pill.active { background: var(--green); color: var(--on-accent); }
 
   .refresh-btn {
     padding: 0.5rem 1rem;
@@ -127,7 +112,7 @@
   }
 
   .search-box::placeholder { color: var(--text-muted); }
-  .search-box:focus { border-color: var(--green); width: 260px; }
+  .search-box:focus { border-color: var(--green); }
 
   .search-wrap {
     position: relative;
@@ -161,7 +146,7 @@
   .search-clear:hover { color: var(--text); }
 
   .search-count {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     color: var(--text-muted);
     margin-top: 0.25rem;
     display: none;
@@ -188,7 +173,7 @@
     text-align: center;
   }
 
-  .stat-card .label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat-card .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .stat-card .value { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
   .stat-card .value.green { color: var(--green); }
   .stat-card .value.blue { color: var(--blue); }
@@ -214,11 +199,10 @@
     border-radius: 12px;
     padding: 1.25rem;
     transition: all 0.2s;
-    cursor: pointer;
   }
 
-  .match-card:hover { border-color: #2d3a4f; background: var(--card-hover); }
-  .match-card.no-odds { opacity: 0.5; }
+  .match-card:hover { border-color: var(--border-strong); }
+  .match-card.no-odds { border-style: dashed; }
 
   .match-top {
     display: flex;
@@ -229,12 +213,12 @@
   }
 
   .match-league {
-    background: var(--green-dim);
-    color: var(--green);
+    background: var(--badge-pos-bg);
+    color: var(--badge-pos-text);
     padding: 0.2rem 0.6rem;
     border-radius: 4px;
     font-weight: 600;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
   }
 
   .match-time { color: var(--text-muted); }
@@ -253,6 +237,7 @@
   }
 
   .player.away { text-align: right; align-items: flex-end; }
+  .player.away .pick-tag { align-self: flex-end; }
 
   .player-name {
     font-size: 1rem;
@@ -302,7 +287,7 @@
 
   .prob-home { color: var(--green); }
   .prob-away { color: var(--blue); }
-  .vs-text { font-size: 0.65rem; color: var(--text-muted); margin-bottom: 0.4rem; }
+  .vs-text { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.4rem; }
 
   .match-footer {
     display: flex;
@@ -331,17 +316,17 @@
   .conf-low { background: var(--red); }
 
   .value-badge {
-    background: #422006;
-    color: var(--yellow);
+    background: var(--badge-warn-bg);
+    color: var(--badge-warn-text);
     padding: 0.2rem 0.6rem;
     border-radius: 4px;
     font-weight: 600;
-    font-size: 0.7rem;
+    font-size: 0.75rem;
   }
 
   .movement-badge {
     color: var(--text-muted);
-    font-size: 0.7rem;
+    font-size: 0.75rem;
   }
 
   .movement-badge.up { color: var(--green); }
@@ -359,7 +344,7 @@
 
   .details-section { margin-bottom: 1rem; }
   .details-section h4 {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -377,14 +362,14 @@
     gap: 0.75rem;
     align-items: center;
     padding: 0.5rem 0.75rem;
-    background: #1a1f2e;
+    background: var(--surface-2);
     border-radius: 6px;
     font-size: 0.8rem;
   }
 
   .edge-pill {
-    background: #422006;
-    color: var(--yellow);
+    background: var(--badge-warn-bg);
+    color: var(--badge-warn-text);
     padding: 0.15rem 0.5rem;
     border-radius: 4px;
     font-weight: 700;
@@ -401,7 +386,7 @@
     display: flex;
     justify-content: space-between;
     padding: 0.4rem 0.6rem;
-    background: #1a1f2e;
+    background: var(--surface-2);
     border-radius: 4px;
     font-size: 0.75rem;
   }
@@ -432,7 +417,7 @@
     color: var(--red);
     background: var(--card);
     border-radius: 12px;
-    border: 1px solid #7f1d1d;
+    border: 1px solid var(--red);
   }
 
   .no-matches {
@@ -449,6 +434,7 @@
     .main { padding: 1rem; }
     .match-body { grid-template-columns: 1fr; gap: 0.75rem; }
     .player.away { text-align: left; align-items: flex-start; }
+    .player.away .pick-tag { align-self: flex-start; }
     .vs-section { order: -1; }
     .stats-bar { grid-template-columns: repeat(2, 1fr); }
     .value-bet-row { grid-template-columns: 1fr 1fr; }
@@ -464,14 +450,14 @@
 <div class="header">
   <div class="header-inner">
     <div class="logo">
-      <div class="logo-icon">&#9776;</div>
+      <div class="logo-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6a9 9 0 0 1 0 12.8M18.4 5.6a9 9 0 0 0 0 12.8"/></svg></div>
       <h1>Tennis<span>Predict</span></h1>
     </div>
     <div class="controls">
-      <nav aria-label="Pages" style="display:flex;gap:0.25rem;align-items:center;margin-right:0.5rem">
-        <a href="/" aria-current="page" style="color:var(--green);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;background:rgba(16,185,129,0.1)">Predictions</a>
-        <a href="/backtest" style="color:var(--text-dim);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;transition:all 0.2s" onmouseover="this.style.color='var(--text)';this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.color='var(--text-dim)';this.style.background='transparent'">Backtest</a>
-        <a href="/parlays" style="color:var(--text-dim);text-decoration:none;font-size:0.85rem;font-weight:500;padding:0.4rem 0.8rem;border-radius:6px;transition:all 0.2s" onmouseover="this.style.color='var(--text)';this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.color='var(--text-dim)';this.style.background='transparent'">Parlays</a>
+      <nav class="nav-links" aria-label="Pages">
+        <a href="/" aria-current="page">Predictions</a>
+        <a href="/backtest">Backtest</a>
+        <a href="/parlays">Parlays</a>
       </nav>
       <div class="pill-group" role="group" aria-label="League">
         <button class="pill active" data-league="ALL">All</button>
@@ -484,13 +470,18 @@
         <input type="text" class="search-box" id="searchBox" placeholder="Search player..." autocomplete="off">
         <button class="search-clear" id="searchClear" type="button" aria-label="Clear search">&times;</button>
       </div>
-      <span id="statusDot" role="img" aria-label="Checking data source status" style="width:8px;height:8px;border-radius:50%;background:var(--text-muted);display:inline-block" title="Checking status..."></span>
+      <span class="status-wrap">
+        <span id="statusDot" role="img" aria-label="Data source: checking" style="width:8px;height:8px;border-radius:50%;background:var(--text-muted);display:inline-block"></span>
+        <span id="statusText" aria-hidden="true">Checking&hellip;</span>
+      </span>
       <button class="refresh-btn" onclick="loadPredictions()">Refresh</button>
     </div>
   </div>
 </div>
 
 <div class="main" id="main" role="main">
+  <p class="notice" role="note"><strong>Model estimates, not advice.</strong> These numbers come from a model and can be wrong.</p>
+  <div class="notice" id="offlineNotice" hidden><strong>Offline mode.</strong> Showing cached data because no SportsGameOdds key is configured or it was rejected. Backtests still work from local caches.</div>
   <div class="stats-bar" id="statsBar">
     <div class="stat-card"><div class="label">Matches</div><div class="value blue" id="statMatches">-</div></div>
     <div class="stat-card"><div class="label">With Odds</div><div class="value green" id="statOdds">-</div></div>
@@ -498,11 +489,12 @@
     <div class="stat-card"><div class="label">Avg model estimate</div><div class="value green" id="statConf">-</div></div>
   </div>
 
-  <div style="display:flex;justify-content:space-between;align-items:baseline">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap">
     <h2 class="section-label">Upcoming matches &amp; model estimates</h2>
     <div class="search-count" id="searchCount"></div>
+    <p class="update-status" id="updateStatus" role="status" aria-live="polite"></p>
   </div>
-  <div class="matches-grid" id="matchesGrid" data-live>
+  <div class="matches-grid" id="matchesGrid">
     <div class="loading-state">
       <div class="spinner"></div>
       <div>Loading predictions...</div>
@@ -535,7 +527,7 @@ const searchCount = document.getElementById('searchCount');
 
 searchBox.addEventListener('input', () => {
   const q = searchBox.value.trim();
-  searchClear.style.display = q ? 'block' : 'none';
+  searchClear.style.display = q ? 'flex' : 'none';
   filterMatches(q);
 });
 
@@ -552,12 +544,12 @@ searchClear.addEventListener('click', () => {
   searchBox.value = '';
   searchClear.style.display = 'none';
   filterMatches('');
+  searchBox.focus();
 });
 
 function filterMatches(query) {
-  const grid = document.getElementById('matchesGrid');
   if (!query) {
-    grid.innerHTML = allPredictions.map(renderMatch).join('');
+    renderGrid(allPredictions, 'No upcoming matches found for this filter. Try another league or refresh later.');
     searchCount.style.display = 'none';
     return;
   }
@@ -566,13 +558,31 @@ function filterMatches(query) {
     (p.home && p.home.name && p.home.name.toLowerCase().includes(q)) ||
     (p.away && p.away.name && p.away.name.toLowerCase().includes(q))
   );
-  if (filtered.length === 0) {
-    grid.innerHTML = `<div class="no-matches">No matches found for "${esc(query)}"</div>`;
-  } else {
-    grid.innerHTML = filtered.map(renderMatch).join('');
-  }
+  renderGrid(filtered, `No matches found for "${esc(query)}"`);
   searchCount.style.display = 'block';
   searchCount.textContent = `${filtered.length} of ${allPredictions.length} matches`;
+}
+
+// Update cards in place, keyed by match, so each card keeps its DOM node
+function renderGrid(list, emptyMsg) {
+  const grid = document.getElementById('matchesGrid');
+  if (list.length === 0) {
+    grid.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
+    return;
+  }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = list.map(renderMatch).join('');
+  const existing = new Map([...grid.querySelectorAll('.match-card[data-key]')].map(c => [c.dataset.key, c]));
+  const next = [...tpl.content.children].map(card => {
+    const old = existing.get(card.dataset.key);
+    if (!old) return card;
+    if (old.outerHTML !== card.outerHTML) {
+      old.className = card.className;
+      old.innerHTML = card.innerHTML;
+    }
+    return old;
+  });
+  grid.replaceChildren(...next);
 }
 
 function formatTime(isoStr) {
@@ -586,7 +596,7 @@ function formatTime(isoStr) {
   const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const dateStr = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 
-  if (diffHrs < 0) return `${dateStr} ${timeStr}`;
+  if (diffMs < 0) return `Started \u00b7 ${dateStr} ${timeStr}`;
   if (diffHrs < 24) return `In ${diffHrs}h ${diffMins}m \u00b7 ${timeStr}`;
   return `${dateStr} \u00b7 ${timeStr}`;
 }
@@ -597,34 +607,19 @@ function confClass(conf) {
   return 'conf-low';
 }
 
+function cardKey(p) {
+  const raw = p.event_id || `${p.home && p.home.name}-${p.away && p.away.name}-${p.starts_at}`;
+  return 'm-' + String(raw).replace(/[^\w-]/g, '_');
+}
+
 function renderMatch(p) {
+  const key = cardKey(p);
   // Use NN prediction when available, fall back to odds model
   const isWinnerHome = p.nn_winner ? p.nn_winner === 'home' : p.predicted_winner === 'home';
+  const pickTag = '<span class="pick-tag">Model pick</span>';
   const homeWinClass = p.has_odds && isWinnerHome ? 'winner' : '';
   const awayWinClass = p.has_odds && !isWinnerHome ? 'winner' : '';
   const noOddsClass = p.has_odds ? '' : 'no-odds';
-
-  let footerHtml = '';
-  if (p.has_odds) {
-    const valueCount = (p.value_bets || []).length;
-    const confDotClass = confClass(p.confidence || 0);
-    const movementHtml = p.movement
-      ? `<span class="movement-badge ${p.movement.direction === 'home' ? 'up' : p.movement.direction === 'away' ? 'down' : ''}">${p.movement.direction === 'home' ? '\u2191' : p.movement.direction === 'away' ? '\u2193' : '\u2194'} ${p.movement.magnitude}% shift</span>`
-      : '';
-
-    footerHtml = `
-      <div class="match-footer">
-        <div class="confidence-badge">
-          <span class="conf-dot ${confDotClass}"></span>
-          ${p.confidence || 0}% model estimate \u00b7 ${p.num_bookmakers || 0} books
-        </div>
-        <div style="display:flex;gap:0.5rem;align-items:center">
-          ${movementHtml}
-          ${valueCount > 0 ? `<span class="value-badge">${valueCount} model edge${valueCount > 1 ? 's' : ''}</span>` : ''}
-        </div>
-      </div>
-    `;
-  }
 
   let detailsHtml = '';
   if (p.has_odds) {
@@ -633,12 +628,12 @@ function renderMatch(p) {
     if (p.value_bets && p.value_bets.length > 0) {
       const rows = p.value_bets.slice(0, 8).map(vb => `
         <div class="value-bet-row">
-          <span style="color:var(--text-dim)">${vb.bookmaker}</span>
-          <span>${vb.player}</span>
-          <span>${vb.book_odds}</span>
-          <span style="color:var(--text-muted)">${vb.implied_prob}% \u2192 ${vb.predicted_prob}%</span>
-          <span class="edge-pill">+${vb.edge}%</span>
-          ${vb.confirmed_by ? `<span style="font-size:0.65rem;color:var(--green);font-weight:600">${vb.confirmed_by}</span>` : ''}
+          <span style="color:var(--text-dim)">${esc(vb.bookmaker)}</span>
+          <span>${esc(vb.player)}</span>
+          <span>${esc(vb.book_odds)}</span>
+          <span style="color:var(--text-muted)">${esc(vb.implied_prob)}% \u2192 ${esc(vb.predicted_prob)}%</span>
+          <span class="edge-pill">+${esc(vb.edge)}%</span>
+          ${vb.confirmed_by ? `<span style="font-size:0.75rem;color:var(--green);font-weight:600">${esc(vb.confirmed_by)}</span>` : ''}
         </div>
       `).join('');
       valueBetsHtml = `
@@ -655,7 +650,7 @@ function renderMatch(p) {
       const bkRows = p.bookmakers.map(bk => `
         <div class="bk-row">
           <span class="bk-name">${esc(bk.name)}</span>
-          <span>${bk.home_odds} / ${bk.away_odds}</span>
+          <span>${esc(bk.home_odds)} / ${esc(bk.away_odds)}</span>
         </div>
       `).join('');
       bkHtml = `
@@ -666,11 +661,40 @@ function renderMatch(p) {
       `;
     }
 
-    detailsHtml = `<div class="match-details">${valueBetsHtml}${bkHtml}</div>`;
+    if (valueBetsHtml || bkHtml) {
+      detailsHtml = `<div class="match-details" id="${key}-details">${valueBetsHtml}${bkHtml}</div>`;
+    }
+  }
+
+  let footerHtml = '';
+  if (p.has_odds) {
+    const valueCount = (p.value_bets || []).length;
+    const confDotClass = confClass(p.confidence || 0);
+    const dir = p.movement && p.movement.direction;
+    const movementHtml = p.movement
+      ? `<span class="movement-badge ${dir === 'home' ? 'up' : dir === 'away' ? 'down' : ''}">${dir === 'home' ? '\u2191' : dir === 'away' ? '\u2193' : '\u2194'} ${esc(p.movement.magnitude)}% shift</span>`
+      : '';
+    const toggleHtml = detailsHtml
+      ? `<button type="button" class="details-toggle" aria-expanded="false" aria-controls="${key}-details">Odds details</button>`
+      : '';
+
+    footerHtml = `
+      <div class="match-footer">
+        <div class="confidence-badge">
+          <span class="conf-dot ${confDotClass}" aria-hidden="true"></span>
+          ${esc(p.confidence || 0)}% model estimate \u00b7 ${esc(p.num_bookmakers || 0)} books
+        </div>
+        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+          ${movementHtml}
+          ${valueCount > 0 ? `<span class="value-badge">${valueCount} model edge${valueCount > 1 ? 's' : ''}</span>` : ''}
+          ${toggleHtml}
+        </div>
+      </div>
+    `;
   }
 
   return `
-    <div class="match-card ${noOddsClass}" onclick="this.classList.toggle('expanded')">
+    <div class="match-card ${noOddsClass}" data-key="${key}">
       <div class="match-top">
         <span class="match-league">${esc(p.league || 'TENNIS')}</span>
         <span class="match-time">${formatTime(p.starts_at)}</span>
@@ -678,46 +702,48 @@ function renderMatch(p) {
       <div class="match-body">
         <div class="player home">
           <div class="player-name ${homeWinClass}">${esc(p.home.name)}</div>
-          ${p.has_odds ? `<div class="player-odds">Book <strong>${p.home.book_odds}</strong> &middot; Fair <span class="fair">${p.home.fair_odds}</span></div>` : ''}
+          ${homeWinClass ? pickTag : ''}
+          ${p.has_odds ? `<div class="player-odds">Book <strong>${esc(p.home.book_odds)}</strong> &middot; Fair <span class="fair">${esc(p.home.fair_odds)}</span></div>` : ''}
         </div>
         <div class="vs-section">
           ${p.has_odds ? `
             <div class="vs-text">ODDS MODEL</div>
-            <div class="prob-bar-container">
-              <div class="prob-bar-home" style="width:${p.home.win_prob}%"></div>
-              <div class="prob-bar-away" style="width:${p.away.win_prob}%"></div>
+            <div class="prob-bar-container" aria-hidden="true">
+              <div class="prob-bar-home" style="width:${esc(p.home.win_prob)}%"></div>
+              <div class="prob-bar-away" style="width:${esc(p.away.win_prob)}%"></div>
             </div>
             <div class="prob-labels">
-              <span class="prob-home">${p.home.win_prob}%</span>
-              <span class="prob-away">${p.away.win_prob}%</span>
+              <span class="prob-home">${esc(p.home.win_prob)}%</span>
+              <span class="prob-away">${esc(p.away.win_prob)}%</span>
             </div>
             ${p.nn_home_prob ? `
-              <div class="vs-text" style="margin-top:0.5rem;color:#8b5cf6">NEURAL NET</div>
-              <div class="prob-bar-container">
-                <div class="prob-bar-home" style="width:${p.nn_home_prob}%;background:#8b5cf6"></div>
-                <div class="prob-bar-away" style="width:${p.nn_away_prob}%;background:#6366f1"></div>
+              <div class="vs-text" style="margin-top:0.5rem;color:var(--nn-home)">NEURAL NET</div>
+              <div class="prob-bar-container" aria-hidden="true">
+                <div class="prob-bar-home" style="width:${esc(p.nn_home_prob)}%;background:var(--nn-home)"></div>
+                <div class="prob-bar-away" style="width:${esc(p.nn_away_prob)}%;background:var(--nn-away)"></div>
               </div>
               <div class="prob-labels">
-                <span style="color:#8b5cf6">${p.nn_home_prob}%</span>
-                <span style="color:#6366f1">${p.nn_away_prob}%</span>
+                <span style="color:var(--nn-home)">${esc(p.nn_home_prob)}%</span>
+                <span style="color:var(--nn-away)">${esc(p.nn_away_prob)}%</span>
               </div>
             ` : ''}
             ${p.mega_home_prob ? `
-              <div class="vs-text" style="margin-top:0.5rem;color:#f97316">MEGA ENSEMBLE</div>
-              <div class="prob-bar-container">
-                <div class="prob-bar-home" style="width:${p.mega_home_prob}%;background:#f97316"></div>
-                <div class="prob-bar-away" style="width:${p.mega_away_prob}%;background:#ea580c"></div>
+              <div class="vs-text" style="margin-top:0.5rem;color:var(--mega-home)">MEGA ENSEMBLE</div>
+              <div class="prob-bar-container" aria-hidden="true">
+                <div class="prob-bar-home" style="width:${esc(p.mega_home_prob)}%;background:var(--mega-home)"></div>
+                <div class="prob-bar-away" style="width:${esc(p.mega_away_prob)}%;background:var(--mega-away)"></div>
               </div>
               <div class="prob-labels">
-                <span style="color:#f97316">${p.mega_home_prob}%</span>
-                <span style="color:#ea580c">${p.mega_away_prob}%</span>
+                <span style="color:var(--mega-home)">${esc(p.mega_home_prob)}%</span>
+                <span style="color:var(--mega-away)">${esc(p.mega_away_prob)}%</span>
               </div>
             ` : ''}
           ` : `<div style="color:var(--text-muted);font-size:0.8rem">No odds yet</div>`}
         </div>
         <div class="player away">
           <div class="player-name ${awayWinClass}">${esc(p.away.name)}</div>
-          ${p.has_odds ? `<div class="player-odds">Book <strong>${p.away.book_odds}</strong> &middot; Fair <span class="fair">${p.away.fair_odds}</span></div>` : ''}
+          ${awayWinClass ? pickTag : ''}
+          ${p.has_odds ? `<div class="player-odds">Book <strong>${esc(p.away.book_odds)}</strong> &middot; Fair <span class="fair">${esc(p.away.fair_odds)}</span></div>` : ''}
         </div>
       </div>
       ${footerHtml}
@@ -726,18 +752,25 @@ function renderMatch(p) {
   `;
 }
 
-async function loadPredictions() {
+// A background refresh must not move content the user is reading or using
+function userIsInGrid() {
+  const grid = document.getElementById('matchesGrid');
+  return Boolean(grid.querySelector('.match-card.expanded')) || grid.contains(document.activeElement);
+}
+
+async function loadPredictions(auto = false) {
+  if (auto && userIsInGrid()) return;
   const grid = document.getElementById('matchesGrid');
   const btn = document.querySelector('.refresh-btn');
+  const updateStatus = document.getElementById('updateStatus');
   btn.classList.add('loading');
   btn.textContent = 'Loading...';
-  grid.innerHTML = '<div class="loading-state"><div class="spinner"></div><div>Loading predictions...</div></div>';
+  if (!auto) grid.innerHTML = '<div class="loading-state"><div class="spinner"></div><div>Loading predictions...</div></div>';
 
   try {
-    const resp = await fetch(`/api/predictions?league=${currentLeague}`);
-    const data = await resp.json();
-
+    const data = await fetchJSON(`/api/predictions?league=${encodeURIComponent(currentLeague)}`);
     if (!data.success) throw new Error(data.error || 'API error');
+    if (auto && userIsInGrid()) return;
 
     const predictions = data.predictions;
     allPredictions = predictions;
@@ -753,25 +786,17 @@ async function loadPredictions() {
     document.getElementById('statOdds').textContent = withOdds.length;
     document.getElementById('statValue').textContent = totalValue;
     document.getElementById('statConf').textContent = avgConf + '%';
-
-    // Offline banner
-    let offlineBanner = '';
-    if (data.offline) {
-      offlineBanner = '<div class="notice" role="status"><strong>Offline mode.</strong> Showing cached data because no SportsGameOdds key is configured or it was rejected. Backtests still work from local caches.</div>';
-    }
+    document.getElementById('offlineNotice').hidden = !data.offline;
 
     // Apply current search filter if any
-    const q = searchBox.value.trim();
-    if (q) {
-      filterMatches(q);
-      if (offlineBanner) grid.innerHTML = offlineBanner + grid.innerHTML;
-    } else if (predictions.length === 0) {
-      grid.innerHTML = offlineBanner + '<div class="empty-state">No upcoming matches found for this filter. Try another league or refresh later.</div>';
-    } else {
-      grid.innerHTML = offlineBanner + predictions.map(renderMatch).join('');
-    }
+    filterMatches(searchBox.value.trim());
+    updateStatus.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   } catch (err) {
-    grid.innerHTML = `<div class="error-state" role="alert">Could not load predictions: ${esc(err.message)}. <button type="button" class="refresh-btn" onclick="loadPredictions()">Try again</button></div>`;
+    if (auto) {
+      updateStatus.textContent = 'Update failed; showing earlier data.';
+      return;
+    }
+    grid.innerHTML = `<div class="error-state" role="alert">Could not load predictions: ${esc(err.message)} <button type="button" class="refresh-btn" onclick="loadPredictions()">Try again</button></div>`;
   } finally {
     btn.classList.remove('loading');
     btn.textContent = 'Refresh';
@@ -780,27 +805,28 @@ async function loadPredictions() {
 
 // Status check
 async function checkStatus() {
+  const dot = document.getElementById('statusDot');
+  const text = document.getElementById('statusText');
+  let label, colour, detail = '';
   try {
-    const resp = await fetch('/api/status');
-    const s = await resp.json();
-    const dot = document.getElementById('statusDot');
-    if (s.api_live) {
-      dot.style.background = 'var(--green)';
-      dot.title = `Live | ${s.cached_events} cached events | NN: ${s.nn_model_loaded ? 'yes' : 'no'} | Mega: ${s.mega_model_loaded ? 'yes' : 'no'}`;
-    } else {
-      dot.style.background = 'var(--yellow)';
-      dot.title = `Offline | ${s.cached_events} cached events | NN: ${s.nn_model_loaded ? 'yes' : 'no'} | Mega: ${s.mega_model_loaded ? 'yes' : 'no'}`;
-    }
-  } catch(e) {
-    document.getElementById('statusDot').style.background = 'var(--red)';
-    document.getElementById('statusDot').title = 'Server error';
+    const s = await fetchJSON('/api/status');
+    label = s.api_live ? 'Live data' : 'Offline (cached data)';
+    colour = s.api_live ? 'var(--green)' : 'var(--yellow)';
+    detail = ` | ${s.cached_events} cached events | NN: ${s.nn_model_loaded ? 'yes' : 'no'} | Mega: ${s.mega_model_loaded ? 'yes' : 'no'}`;
+  } catch (e) {
+    label = 'Status unavailable';
+    colour = 'var(--red)';
   }
+  dot.style.background = colour;
+  dot.setAttribute('aria-label', `Data source: ${label}`);
+  dot.title = label + detail;
+  text.textContent = label;
 }
 
 // Auto-refresh every 2 minutes
 loadPredictions();
 checkStatus();
-setInterval(loadPredictions, 120000);
+setInterval(() => loadPredictions(true), 120000);
 </script>
 
 <footer class="site-footer">
