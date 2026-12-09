@@ -1,5 +1,5 @@
-// Shared page behaviour: light/dark theme, keyboard-accessible cards,
-// pressed state for filter buttons, and live regions for loading results.
+// Shared page behaviour: light/dark theme, card detail toggles, pressed
+// state for filter buttons, live regions, and a fetch helper.
 (function () {
   var KEY = 'tp-theme';
   var root = document.documentElement;
@@ -13,24 +13,22 @@
     return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
 
-  function enhance(scope) {
-    scope.querySelectorAll('.match-card, .parlay-card').forEach(function (card) {
-      if (card.dataset.enhanced) return;
-      card.dataset.enhanced = '1';
-      card.setAttribute('role', 'button');
-      card.setAttribute('tabindex', '0');
-      card.setAttribute('aria-expanded', card.classList.contains('expanded') ? 'true' : 'false');
-      card.addEventListener('click', function () {
-        card.setAttribute('aria-expanded', card.classList.contains('expanded') ? 'true' : 'false');
-      });
-      card.addEventListener('keydown', function (e) {
-        if (e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
-        e.preventDefault();
-        card.click();
-      });
-    });
-    syncPressed();
-  }
+  // Fetch JSON and turn HTTP or parse failures into a plain message.
+  window.fetchJSON = async function (url) {
+    var resp;
+    try {
+      resp = await fetch(url);
+    } catch (e) {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    var data = null;
+    try { data = await resp.json(); } catch (e) { /* not JSON */ }
+    if (!resp.ok) {
+      throw new Error((data && data.error) || 'The server returned an error (' + resp.status + ').');
+    }
+    if (!data) throw new Error('The server sent an unexpected response.');
+    return data;
+  };
 
   function syncPressed() {
     document.querySelectorAll('.pill, .filter-btn[data-filter]').forEach(function (b) {
@@ -60,11 +58,17 @@
 
     document.querySelectorAll('[data-live]').forEach(function (el) {
       el.setAttribute('aria-live', 'polite');
-      new MutationObserver(function () { enhance(el); }).observe(el, { childList: true, subtree: true });
+      new MutationObserver(syncPressed).observe(el, { childList: true, subtree: true });
     });
     document.addEventListener('click', function (e) {
+      var toggle = e.target.closest('.details-toggle');
+      if (toggle) {
+        var card = toggle.closest('.match-card, .parlay-card');
+        var open = card.classList.toggle('expanded');
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
       if (e.target.closest('.pill, .filter-btn')) setTimeout(syncPressed, 0);
     });
-    enhance(document);
+    syncPressed();
   });
 })();
