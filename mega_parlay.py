@@ -61,7 +61,7 @@ def load_xgb_model():
         return pickle.load(f)
 
 
-def xgb_predict_event(event, xgb_models):
+def xgb_predict_event(event, xgb_models, *, opening_only=False):
     """Fast XGBoost prediction for a single event."""
     from feature_engine import extract_odds_features_from_event, build_feature_vector, NUM_FEATURES
     from player_resolver import load_mapping, get_sackmann_id
@@ -75,7 +75,7 @@ def xgb_predict_event(event, xgb_models):
 
     # Extract odds features
     hml = event.get("odds", {}).get("points-home-game-ml-home", {})
-    has_opening = bool(hml.get("openFairOdds"))
+    has_opening = opening_only or bool(hml.get("openFairOdds"))
     odds_features = extract_odds_features_from_event(event, use_opening=has_opening)
     if odds_features is None:
         return None
@@ -101,20 +101,24 @@ def xgb_predict_event(event, xgb_models):
     }
 
 
-def get_best_book_odds(event, side):
+def get_best_book_odds(event, side, *, opening_only=False):
     """Find the best (highest payout) bookmaker odds for a side."""
     odds = event.get("odds", {})
     key = f"points-{side}-game-ml-{side}"
     market = odds.get(key, {})
 
     # Start with consensus
-    best_odds_str = market.get("openBookOdds") or market.get("bookOdds")
+    best_odds_str = market.get("openBookOdds")
+    if not opening_only and not best_odds_str:
+        best_odds_str = market.get("bookOdds")
     best_decimal = odds_to_decimal(best_odds_str) if best_odds_str else None
     best_book = "consensus"
 
     # Check individual bookmakers for better odds
     for bk_name, bk_data in market.get("byBookmaker", {}).items():
-        bk_odds = bk_data.get("openOdds") or bk_data.get("odds")
+        bk_odds = bk_data.get("openOdds")
+        if not opening_only and not bk_odds:
+            bk_odds = bk_data.get("odds")
         if bk_odds:
             dec = odds_to_decimal(bk_odds)
             if dec and (best_decimal is None or dec > best_decimal):
@@ -125,9 +129,9 @@ def get_best_book_odds(event, side):
     return best_odds_str, best_decimal, best_book
 
 
-def score_match_for_parlay(event, xgb_models):
+def score_match_for_parlay(event, xgb_models, *, opening_only=False):
     """Score a match and return parlay leg info if viable."""
-    pred = xgb_predict_event(event, xgb_models)
+    pred = xgb_predict_event(event, xgb_models, opening_only=opening_only)
     if pred is None:
         return None
 
@@ -140,7 +144,9 @@ def score_match_for_parlay(event, xgb_models):
     loser_name = away_name if winner_side == "home" else home_name
 
     # Get best bookmaker odds for the predicted winner
-    best_odds_str, best_decimal, best_book = get_best_book_odds(event, winner_side)
+    best_odds_str, best_decimal, best_book = get_best_book_odds(
+        event, winner_side, opening_only=opening_only
+    )
 
     if best_decimal is None or best_decimal <= 1.0:
         return None
@@ -280,14 +286,32 @@ def backtest_parlays(
     top_picks=8,
     picks_per_day=1,
     bet_size=10.0,
-    start_date="2024-06-01",
-    end_date="2026-03-18",
+    start_date="2026-03-01",
+    end_date=None,
+    allow_in_sample=False,
 ):
     """
-    Backtest the 3-leg parlay strategy across all historical data.
+    Backtest the 3-leg parlay strategy on matches the model never trained on.
 
     Strategy: each day, pick the best 3-leg parlay from top-confidence matches.
+
+    The XGBoost model is trained on matches before 2026-03-01
+    (build_training_data.py), so earlier dates are in-sample and their ROI
+    is not evidence of edge. The default window starts at that cutoff and
+    runs to today; pass allow_in_sample=True to look at older dates anyway.
     """
+    train_cutoff = "2026-03-01"
+    if end_date is None:
+        end_date = datetime.now().strftime("%Y-%m-%d")
+    if start_date < train_cutoff:
+        if not allow_in_sample:
+            print(f"start_date {start_date} is before the model's training "
+                  f"cutoff ({train_cutoff}); using {train_cutoff} instead. "
+                  f"Pass allow_in_sample=True to override.")
+            start_date = train_cutoff
+        else:
+            print(f"WARNING: dates before {train_cutoff} are in the model's "
+                  f"training data; their results are in-sample.")
     print("Loading models...")
     xgb_models = load_xgb_model()
     if xgb_models is None:
@@ -327,7 +351,7 @@ def backtest_parlays(
         day_events = by_date[date]
         day_legs = []
         for event in day_events:
-            leg = score_match_for_parlay(event, xgb_models)
+            leg = score_match_for_parlay(event, xgb_models, opening_only=True)
             if leg:
                 day_legs.append(leg)
                 total_scored += 1
@@ -495,6 +519,7 @@ def backtest_parlays(
             "bet_size": bet_size,
             "start_date": start_date,
             "end_date": end_date,
+            "odds_basis": "opening",
         },
         "summary": {
             "total_bets": total_bets,

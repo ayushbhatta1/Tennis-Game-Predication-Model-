@@ -8,6 +8,7 @@ import os
 from datetime import datetime, timezone
 
 import requests
+from dateutil.relativedelta import relativedelta
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request as req
 
@@ -48,6 +49,16 @@ CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
 SNAPSHOT_PREDICTIONS = os.path.join(CACHE_DIR, "predictions_snapshot.json")
 SNAPSHOT_UPCOMING = os.path.join(CACHE_DIR, "upcoming_snapshot.json")
 SNAPSHOT_PARLAYS = os.path.join(CACHE_DIR, "parlays_snapshot.json")
+
+
+def _arg(name, cast, default, lo, hi):
+    """Read a numeric query parameter; bad or out-of-range input falls back
+    to the default / nearest bound instead of a 500 error."""
+    try:
+        val = cast(req.args.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, val))
 
 
 def api_available():
@@ -223,16 +234,16 @@ def get_backtest():
             return jsonify({"success": False, "error": str(e)}), 500
 
     period_map = {
-        "1week": ("2026-03-10T00:00:00.000Z", 5),
-        "2weeks": ("2026-03-03T00:00:00.000Z", 8),
-        "1month": ("2026-02-17T00:00:00.000Z", 15),
-        "3months": ("2025-12-17T00:00:00.000Z", 30),
-        "6months": ("2025-09-17T00:00:00.000Z", 30),
-        "1year": ("2025-03-17T00:00:00.000Z", 30),
-        "2years": ("2024-03-17T00:00:00.000Z", 30),
+        "1week": (relativedelta(weeks=1), 5),
+        "2weeks": (relativedelta(weeks=2), 8),
+        "1month": (relativedelta(months=1), 15),
+        "3months": (relativedelta(months=3), 30),
+        "6months": (relativedelta(months=6), 30),
+        "1year": (relativedelta(years=1), 30),
+        "2years": (relativedelta(years=2), 30),
     }
-
-    starts_after, max_pages = period_map.get(period, period_map["1month"])
+    duration, max_pages = period_map.get(period, period_map["1month"])
+    starts_after = (now - duration).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     try:
         results = run_backtest(starts_after, starts_before, max_pages=max_pages)
@@ -244,8 +255,8 @@ def get_backtest():
 @app.route("/api/parlays")
 def get_parlays():
     """Find best parlays. Falls back to cached snapshot."""
-    bankroll = float(req.args.get("bankroll", 120))
-    max_legs = int(req.args.get("max_legs", 4))
+    bankroll = _arg("bankroll", float, 120, 1, 1_000_000)
+    max_legs = _arg("max_legs", int, 4, 2, 8)
     league = req.args.get("league", "ALL")
 
     try:
@@ -305,9 +316,9 @@ def get_mega_parlays():
     if find_todays_parlays is None:
         return jsonify({"success": False, "error": "Mega parlay not available"}), 501
 
-    bankroll = float(req.args.get("bankroll", 120))
-    min_conf = int(req.args.get("min_confidence", 60))
-    num_legs = int(req.args.get("legs", 3))
+    bankroll = _arg("bankroll", float, 120, 1, 1_000_000)
+    min_conf = _arg("min_confidence", int, 60, 0, 100)
+    num_legs = _arg("legs", int, 3, 2, 8)
 
     try:
         result = find_todays_parlays(
@@ -326,8 +337,10 @@ def get_parlay_backtest():
     report_path = os.path.join(os.path.dirname(__file__), "model", "parlay_backtest.json")
     if os.path.exists(report_path):
         with open(report_path) as f:
-            return jsonify({"success": True, **json.load(f)})
-    return jsonify({"success": False, "error": "Run mega_parlay.py first"}), 404
+            report = json.load(f)
+        if report.get("config", {}).get("odds_basis") == "opening":
+            return jsonify({"success": True, **report})
+    return jsonify({"success": False, "error": "Run mega_parlay.py to generate an opening-odds report"}), 404
 
 
 @app.route("/api/props-parlay", methods=["POST"])
@@ -374,4 +387,7 @@ def parlays_page():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5050)
+    # The Werkzeug debugger runs arbitrary code from the browser, so it is
+    # opt-in (FLASK_DEBUG=1) and the app only listens on this machine.
+    debug = os.getenv("FLASK_DEBUG", "0") == "1"
+    app.run(host="127.0.0.1", port=5050, debug=debug)
