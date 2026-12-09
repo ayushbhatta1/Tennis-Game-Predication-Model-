@@ -8,6 +8,7 @@ import os
 from datetime import datetime, timezone
 
 import requests
+from dateutil.relativedelta import relativedelta
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request as req
 
@@ -233,16 +234,16 @@ def get_backtest():
             return jsonify({"success": False, "error": str(e)}), 500
 
     period_map = {
-        "1week": ("2026-03-10T00:00:00.000Z", 5),
-        "2weeks": ("2026-03-03T00:00:00.000Z", 8),
-        "1month": ("2026-02-17T00:00:00.000Z", 15),
-        "3months": ("2025-12-17T00:00:00.000Z", 30),
-        "6months": ("2025-09-17T00:00:00.000Z", 30),
-        "1year": ("2025-03-17T00:00:00.000Z", 30),
-        "2years": ("2024-03-17T00:00:00.000Z", 30),
+        "1week": (relativedelta(weeks=1), 5),
+        "2weeks": (relativedelta(weeks=2), 8),
+        "1month": (relativedelta(months=1), 15),
+        "3months": (relativedelta(months=3), 30),
+        "6months": (relativedelta(months=6), 30),
+        "1year": (relativedelta(years=1), 30),
+        "2years": (relativedelta(years=2), 30),
     }
-
-    starts_after, max_pages = period_map.get(period, period_map["1month"])
+    duration, max_pages = period_map.get(period, period_map["1month"])
+    starts_after = (now - duration).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     try:
         results = run_backtest(starts_after, starts_before, max_pages=max_pages)

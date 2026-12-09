@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 # Never commit the key: put SGO_API_KEY in .env (see .env.example).
 API_KEY = os.getenv("SGO_API_KEY")
-if not API_KEY:
+if not API_KEY or API_KEY.strip() == "API_ key":
     raise SystemExit("Set SGO_API_KEY in your environment or .env first.")
 HEADERS = {"X-Api-Key": API_KEY}
 BASE = "https://api.sportsgameodds.com/v2"

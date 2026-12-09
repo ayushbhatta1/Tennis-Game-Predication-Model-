@@ -3,34 +3,32 @@ Neural Network prediction interface for live matches.
 Loads the trained model and predicts upcoming events.
 """
 
+from datetime import date
 import os
 import pickle
-import numpy as np
 import torch
 import torch.nn as nn
 
-from nn_model import extract_features
+from nn_model import extract_features, served_probability
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 
 _model = None
 _mean = None
 _std = None
+_holdout_start = None
 
 
 class TennisNet(nn.Module):
-    def __init__(self, input_size=18):
+    def __init__(self, input_size=18, widths=(64, 32, 16)):
         super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(input_size, 48),
-            nn.ReLU(),
-            nn.Dropout(0.3),
-            nn.Linear(48, 24),
-            nn.ReLU(),
-            nn.Dropout(0.2),
-            nn.Linear(24, 1),
-            nn.Sigmoid(),
-        )
+        layers = []
+        for i, width in enumerate(widths):
+            layers.extend([nn.Linear(input_size, width), nn.ReLU()])
+            if i < 2:
+                layers.append(nn.Dropout((0.3, 0.2)[i]))
+            input_size = width
+        self.net = nn.Sequential(*layers, nn.Linear(input_size, 1), nn.Sigmoid())
 
     def forward(self, x):
         return self.net(x)
@@ -38,7 +36,7 @@ class TennisNet(nn.Module):
 
 def load_nn_model():
     """Load the trained model (cached in memory)."""
-    global _model, _mean, _std
+    global _model, _mean, _std, _holdout_start
 
     if _model is not None:
         return _model, _mean, _std
@@ -46,20 +44,28 @@ def load_nn_model():
     pt_path = os.path.join(MODEL_DIR, "tennis_nn.pt")
     params_path = os.path.join(MODEL_DIR, "norm_params.pkl")
 
-    if not os.path.exists(pt_path) or not os.path.exists(params_path):
+    if not os.path.exists(pt_path):
         return None, None, None
+    checkpoint = torch.load(pt_path, map_location="cpu", weights_only=True)
+    if "state_dict" in checkpoint:
+        weights = checkpoint["state_dict"]
+        mean, std = checkpoint["mean"].numpy(), checkpoint["std"].numpy()
+        holdout_start = checkpoint["holdout_start"]
+    else:
+        # Legacy pairs remain usable for live predictions from trusted artifacts.
+        if not os.path.exists(params_path):
+            return None, None, None
+        with open(params_path, "rb") as f:
+            params = pickle.load(f)
+        weights = checkpoint
+        mean, std = params["mean"], params["std"]
+        holdout_start = None
 
-    with open(params_path, "rb") as f:
-        params = pickle.load(f)
-
-    _mean = params["mean"]
-    _std = params["std"]
-    input_size = params["input_size"]
-
-    _model = TennisNet(input_size)
-    _model.load_state_dict(torch.load(pt_path, map_location="cpu", weights_only=True))
-    _model.eval()
-
+    widths = (48, 24) if weights["net.0.weight"].shape[0] == 48 else (64, 32, 16)
+    model = TennisNet(len(mean), widths)
+    model.load_state_dict(weights)
+    model.eval()
+    _model, _mean, _std, _holdout_start = model, mean, std, holdout_start
     return _model, _mean, _std
 
 
@@ -72,6 +78,15 @@ def nn_predict_event(event, *, use_opening=False):
     if model is None:
         return None
 
+    if use_opening:
+        match_date = (event.get("status", {}).get("startsAt") or "")[:10]
+        if not _holdout_start:
+            return None
+        try:
+            if date.fromisoformat(match_date) < date.fromisoformat(_holdout_start):
+                return None
+        except (TypeError, ValueError):
+            return None
     features = extract_features(event, use_opening=use_opening)
     if features is None:
         return None
@@ -80,16 +95,7 @@ def nn_predict_event(event, *, use_opening=False):
     with torch.no_grad():
         raw_prob = model(torch.FloatTensor(features_norm).unsqueeze(0)).item()
 
-    # Temperature scaling: soften extreme predictions
-    # Convert to logit, scale, convert back
-    eps = 1e-6
-    logit = np.log((raw_prob + eps) / (1 - raw_prob + eps))
-    temperature = 2.0  # >1 = softer probabilities
-    scaled_logit = logit / temperature
-    home_prob = 1 / (1 + np.exp(-scaled_logit))
-
-    # Clip to reasonable range (no tennis match is 99%+ certain pre-match)
-    home_prob = np.clip(home_prob, 0.05, 0.95)
+    home_prob = float(served_probability(raw_prob))
 
     return {
         "nn_home_prob": round(home_prob * 100, 1),
