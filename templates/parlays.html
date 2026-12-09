@@ -224,6 +224,7 @@
 
 <div class="main" id="main" role="main">
   <p class="notice" role="note"><strong>Model estimates, not advice.</strong> Stakes and payouts below are illustrations of the maths, not recommendations.</p>
+  <div class="notice" id="offlineNotice" hidden><strong>Offline mode.</strong> Showing cached data because no SportsGameOdds key is configured or it was rejected.</div>
   <div class="strategy-box">
     <h3>Parlay Strategy Guide</h3>
     <p>Parlays multiply odds but compound the vig. The market is efficient — no individual tennis bet has a true edge after vig. But you can minimize the house take by using the best available odds per sportsbook, favoring high-probability picks, and keeping parlays short.</p>
@@ -430,6 +431,7 @@ async function loadParlays() {
     const data = await fetchJSON(`/api/parlays?bankroll=${encodeURIComponent(bankroll)}&max_legs=${encodeURIComponent(maxLegs)}`);
     if (!data.success) throw new Error(data.error || 'Failed');
     renderParlays(data);
+    document.getElementById('offlineNotice').hidden = !data.offline;
   } catch (err) {
     content.innerHTML = `<div class="error-state" role="alert">Could not build parlays: ${esc(err.message)} <button type="button" class="go-btn" onclick="loadParlays()">Try again</button></div>`;
   }

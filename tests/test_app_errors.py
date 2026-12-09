@@ -255,3 +255,21 @@ def test_atomic_write_leaves_no_temp_file(tmp_path):
     app._write_json_atomic(str(path), {"a": 2})
     assert app.json.loads(path.read_text()) == {"a": 2}
     assert [p.name for p in tmp_path.iterdir()] == ["snap.json"]
+
+
+def test_live_empty_fetch_is_live_and_not_saved(monkeypatch, tmp_path):
+    _snapshots(monkeypatch, tmp_path)
+    old = {"predictions": [{"league": "ATP", "has_odds": True}]}
+    for path in (app.SNAPSHOT_PREDICTIONS, app.SNAPSHOT_PARLAYS):
+        with open(path, "w") as f:
+            app.json.dump(old, f)
+    monkeypatch.setattr(app, "is_api_live", lambda: True)
+    monkeypatch.setattr(app.requests, "get", lambda *a, **k: _Resp([]))
+    client = app.app.test_client()
+    preds = client.get("/api/predictions").get_json()
+    assert preds["offline"] is False and preds["predictions"] == []
+    parlays = client.get("/api/parlays").get_json()
+    assert parlays["offline"] is False and parlays["top_parlays"] == []
+    for path in (app.SNAPSHOT_PREDICTIONS, app.SNAPSHOT_PARLAYS):
+        with open(path) as f:
+            assert app.json.load(f) == old
