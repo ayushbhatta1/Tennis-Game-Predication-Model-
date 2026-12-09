@@ -758,8 +758,15 @@ function userIsInGrid() {
   return Boolean(grid.querySelector('.match-card.expanded')) || grid.contains(document.activeElement);
 }
 
+// Each load takes a token; only the newest may write to the page, so a slow
+// auto-refresh for an old league cannot overwrite the view after a switch.
+let loadSeq = 0;
+let manualLoads = 0;
+
 async function loadPredictions(auto = false) {
-  if (auto && userIsInGrid()) return;
+  if (auto && (manualLoads > 0 || userIsInGrid())) return;
+  const token = ++loadSeq;
+  if (!auto) manualLoads++;
   const grid = document.getElementById('matchesGrid');
   const btn = document.querySelector('.refresh-btn');
   const updateStatus = document.getElementById('updateStatus');
@@ -769,6 +776,7 @@ async function loadPredictions(auto = false) {
 
   try {
     const data = await fetchJSON(`/api/predictions?league=${encodeURIComponent(currentLeague)}`);
+    if (token !== loadSeq) return;
     if (!data.success) throw new Error(data.error || 'API error');
     if (auto && userIsInGrid()) return;
 
@@ -792,14 +800,19 @@ async function loadPredictions(auto = false) {
     filterMatches(searchBox.value.trim());
     updateStatus.textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   } catch (err) {
+    if (token !== loadSeq) return;
     if (auto) {
       updateStatus.textContent = 'Update failed; showing earlier data.';
       return;
     }
     grid.innerHTML = `<div class="error-state" role="alert">Could not load predictions: ${esc(err.message)} <button type="button" class="refresh-btn" onclick="loadPredictions()">Try again</button></div>`;
   } finally {
-    btn.classList.remove('loading');
-    btn.textContent = 'Refresh';
+    if (!auto) manualLoads--;
+    // Leave the button alone while a manual load is still running.
+    if (manualLoads === 0) {
+      btn.classList.remove('loading');
+      btn.textContent = 'Refresh';
+    }
   }
 }
 
