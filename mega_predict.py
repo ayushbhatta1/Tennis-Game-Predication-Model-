@@ -135,12 +135,13 @@ def _get_player_stats(team_id, opponent_tid, date_str, surface):
     return _lookup_player_stats(_store, sid, opp_sid or "", date_compact, surface)
 
 
-def predict_match(event):
+def predict_match(event, *, use_opening=False):
     """
     Predict a single match using the full mega ensemble.
 
     Args:
         event: API event dict
+        use_opening: Replay opening odds without the final-state player store.
 
     Returns:
         dict with prediction details, or None if can't predict
@@ -159,12 +160,17 @@ def predict_match(event):
     league = event.get("leagueID", "ATP")
 
     # Extract odds
-    odds_features = extract_odds_features_from_event(event, use_opening=False)
+    odds_features = extract_odds_features_from_event(event, use_opening=use_opening)
     has_odds = odds_features is not None
+    if use_opening and not has_odds:
+        return None
 
-    # Get player stats from feature store
-    home_stats = _get_player_stats(home_tid, away_tid, date_str, "Hard")
-    away_stats = _get_player_stats(away_tid, home_tid, date_str, "Hard")
+    # The final-state store cannot reconstruct what was known at match time.
+    home_stats = {}
+    away_stats = {}
+    if not use_opening:
+        home_stats = _get_player_stats(home_tid, away_tid, date_str, "Hard")
+        away_stats = _get_player_stats(away_tid, home_tid, date_str, "Hard")
     has_history = bool(home_stats.get("player_id"))
 
     # Build feature vector
