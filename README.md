@@ -118,7 +118,7 @@ performance. GitHub Actions runs ruff and pytest on pushes to `main` and on pull
 
 ## Operating the research app
 
-Bind the development server to loopback. Keep model uploads and observation files outside the web root, and install only trusted checkpoints because several legacy formats use pickle. The example environment uses the literal placeholder `"API_ key"`, which provider configuration treats as missing. PR checks scan added history with redaction and review dependency changes. Monthly scans inspect the current checkout. To reproduce or roll back a research result, retain the original input privately, record the Git revision and compare the input hash when regenerating. A failed validation does not overwrite an existing report. A deployment still needs authentication, bounded upstream work and a production WSGI server.
+Bind the development server to loopback. Keep model uploads and observation files outside the web root, and install only trusted checkpoints because several legacy formats use pickle. The example environment uses the literal placeholder `"API_ key"`, which provider configuration treats as missing. PR checks scan added history with redaction and check resolved runtime packages against published PyPI advisories. Monthly scans inspect the current checkout. To reproduce or roll back a research result, retain the original input privately, record the Git revision and compare the input hash when regenerating. A failed validation does not overwrite an existing report. A deployment still needs authentication, bounded upstream work and a production WSGI server.
 
 ## Next research milestones
 
