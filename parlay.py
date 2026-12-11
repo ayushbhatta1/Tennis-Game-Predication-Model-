@@ -24,11 +24,14 @@ def odds_to_decimal(american_odds_str):
 
 
 def decimal_to_american(decimal_odds):
-    """Convert decimal odds to American odds string."""
+    """Convert decimal odds to American odds string; None if there is no
+    payout (decimal odds <= 1), which has no American equivalent."""
+    if decimal_odds is None or decimal_odds <= 1:
+        return None
     if decimal_odds >= 2.0:
-        return f"+{int((decimal_odds - 1) * 100)}"
+        return f"+{round((decimal_odds - 1) * 100)}"
     else:
-        return f"{int(-100 / (decimal_odds - 1))}"
+        return f"{round(-100 / (decimal_odds - 1))}"
 
 
 def extract_parlay_legs(predictions):

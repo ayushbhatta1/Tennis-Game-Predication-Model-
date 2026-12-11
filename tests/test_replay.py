@@ -67,7 +67,8 @@ def test_calendar_month_window(monkeypatch):
             return cls(2028, 3, 31, 12, tzinfo=timezone.utc)
 
     monkeypatch.setattr(app, "datetime", FrozenDate)
-    monkeypatch.setattr(app, "run_backtest", lambda start, end, max_pages: {"start": start, "end": end})
+    monkeypatch.setattr(app, "run_backtest", lambda start, end, max_pages: {
+        "start": start, "end": end, "summary": {"total_matches": 1}})
     data = app.app.test_client().get("/api/backtest?period=1month").get_json()
     assert data["start"] == "2028-02-29T12:00:00.000Z"
     assert data["end"] == "2028-03-31T12:00:00.000Z"
