@@ -50,6 +50,33 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+    "base-uri 'self'; form-action 'self'"
+)
+NO_DATA_MESSAGE = "No live data and no saved data yet. Try again later."
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers["Content-Security-Policy"] = CSP
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["X-Frame-Options"] = "DENY"
+    return resp
+
+
+@app.errorhandler(404)
+@app.errorhandler(405)
+def api_http_error(err):
+    if not req.path.startswith("/api/"):
+        return err
+    resp = err.get_response()  # keeps the Allow header on 405
+    resp.set_data(json.dumps({"success": False, "error": err.description}))
+    resp.mimetype = "application/json"
+    return resp
+
 API_BASE = "https://api.sportsgameodds.com/v2"
 API_KEY = SPORTSGAMEODDS_API_KEY
 HEADERS = {"X-Api-Key": API_KEY}
@@ -270,7 +297,7 @@ def get_predictions():
         result["predictions"] = _filter_league(result.get("predictions", []), league, "league")
         return jsonify(result)
 
-    return jsonify({"success": False, "error": "No API and no cached data", "offline": True}), 502
+    return jsonify({"success": False, "error": NO_DATA_MESSAGE, "offline": True}), 503
 
 
 @app.route("/api/live")
@@ -303,32 +330,42 @@ def get_backtest():
     now = datetime.now(timezone.utc)
     starts_before = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
+    if period != "all" and period not in BACKTEST_PERIODS:
+        valid = ", ".join(["all", *BACKTEST_PERIODS])
+        return jsonify({"success": False, "error": f"Unknown period. Valid periods: {valid}"}), 400
+
     if period == "all":
         try:
-            results = run_full_backtest()
-            return jsonify({"success": True, **results})
+            return _backtest_response(run_full_backtest())
         except Exception:
             logger.exception("Full backtest failed")
             return jsonify({"success": False, "error": "Backtest failed"}), 500
 
-    period_map = {
-        "1week": (relativedelta(weeks=1), 5),
-        "2weeks": (relativedelta(weeks=2), 8),
-        "1month": (relativedelta(months=1), 15),
-        "3months": (relativedelta(months=3), 30),
-        "6months": (relativedelta(months=6), 30),
-        "1year": (relativedelta(years=1), 30),
-        "2years": (relativedelta(years=2), 30),
-    }
-    duration, max_pages = period_map.get(period, period_map["1month"])
+    duration, max_pages = BACKTEST_PERIODS[period]
     starts_after = (now - duration).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     try:
-        results = run_backtest(starts_after, starts_before, max_pages=max_pages)
-        return jsonify({"success": True, **results})
+        return _backtest_response(run_backtest(starts_after, starts_before, max_pages=max_pages))
     except Exception:
         logger.exception("Backtest failed for period %s", period)
         return jsonify({"success": False, "error": "Backtest failed"}), 500
+
+
+def _backtest_response(results):
+    if not results.get("summary", {}).get("total_matches"):
+        return jsonify({"success": True, "empty": True, "message": "No completed matches to test yet"})
+    return jsonify({"success": True, **results})
+
+
+BACKTEST_PERIODS = {
+    "1week": (relativedelta(weeks=1), 5),
+    "2weeks": (relativedelta(weeks=2), 8),
+    "1month": (relativedelta(months=1), 15),
+    "3months": (relativedelta(months=3), 30),
+    "6months": (relativedelta(months=6), 30),
+    "1year": (relativedelta(years=1), 30),
+    "2years": (relativedelta(years=2), 30),
+}
 
 
 @app.route("/api/parlays")
@@ -363,7 +400,7 @@ def get_parlays():
         snap["stakes_bankroll"] = snap.get("bankroll")
         return jsonify(snap)
 
-    return jsonify({"success": False, "error": "No API and no cached data"}), 502
+    return jsonify({"success": False, "error": NO_DATA_MESSAGE}), 503
 
 
 _parlay_snapshot = {"key": None}
@@ -415,7 +452,7 @@ def get_mega_parlays():
         )
         if result:
             return jsonify({"success": True, **result})
-        return jsonify({"success": False, "error": "No data available"})
+        return jsonify({"success": False, "error": "No data available"}), 503
     except Exception:
         logger.exception("Mega parlay search failed")
         return jsonify({"success": False, "error": "Parlay search failed"}), 500
@@ -453,9 +490,12 @@ def get_props_parlay():
     if props_predict_slate is None:
         return jsonify({"success": False, "error": "Props predictor not available"}), 501
 
-    data = req.get_json(force=True, silent=True)
-    if not data or "matches" not in data:
-        return jsonify({"success": False, "error": "POST JSON with 'matches' array"}), 400
+    if not req.is_json:
+        return jsonify({"success": False, "error": "Send the body as application/json"}), 415
+    data = req.get_json(silent=True)
+    if (not isinstance(data, dict) or not isinstance(data.get("matches"), list)
+            or not all(isinstance(m, dict) for m in data["matches"])):
+        return jsonify({"success": False, "error": "POST JSON with 'matches' array of objects"}), 400
 
     try:
         results = props_predict_slate(data["matches"])
