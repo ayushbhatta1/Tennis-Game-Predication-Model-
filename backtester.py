@@ -17,6 +17,7 @@ import requests
 
 from config import SPORTSGAMEODDS_API_KEY
 from predictor import calculate_prediction, extract_odds_data, find_value_bets
+from tournament_replay import event_times, observed_event, result_label, timestamp
 
 API_BASE = "https://api.sportsgameodds.com/v2"
 API_KEY = SPORTSGAMEODDS_API_KEY
@@ -255,24 +256,26 @@ def analyze_events(events):
     value_wins = 0
 
     seen_ids = set()
+    unverified = 0
     for event in events:
         status = event.get("status", {})
         if not status.get("completed") or status.get("cancelled"):
             continue
-        # Historical events need a usable opening moneyline on both sides.
+        event = observed_event(event)
+        if event is None or event_times(event)[1] is None:
+            unverified += 1
+            continue
+        # Only the two observed moneylines enter historical predictions.
         prediction = calculate_prediction(event, use_opening=True)
         if not prediction["has_odds"]:
             continue
 
-        actual_winner = determine_actual_winner(event)
-        if actual_winner is None:
+        label = result_label(event)
+        if label is None:
             continue
+        actual_winner = "home" if label else "away"
 
-        event_date = (event.get("status", {}).get("startsAt") or "")[:10]
-        try:
-            match_day = datetime.strptime(event_date, "%Y-%m-%d").date()
-        except ValueError:
-            continue
+        match_day = timestamp(status["startsAt"]).date()
         event_id = event.get("eventID")
         if event_id:
             if event_id in seen_ids:
@@ -548,6 +551,7 @@ def analyze_events(events):
             "value_roi": round(value_profit / total_vb * 100, 1) if total_vb > 0 else 0,
             "num_upsets": len(upsets),
             "matches_with_opening_odds": total_with_opening,
+            "excluded_unverified_observations": unverified,
             "opening_odds_accuracy": opening_acc,
         },
         "calibration": calibration,
@@ -647,6 +651,8 @@ def run_backtest(starts_after, starts_before, max_pages=10, use_cache=True):
     sa_dt = datetime.fromisoformat(starts_after.replace("Z", "+00:00"))
     sb_dt = datetime.fromisoformat(starts_before.replace("Z", "+00:00"))
 
+    sa_dt = (sa_dt if sa_dt.tzinfo else sa_dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    sb_dt = (sb_dt if sb_dt.tzinfo else sb_dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
     all_events = []
     year, month = sa_dt.year, sa_dt.month
 
@@ -654,8 +660,11 @@ def run_backtest(starts_after, starts_before, max_pages=10, use_cache=True):
         events = fetch_month_events(year, month, max_pages=max_pages)
         # Filter to the requested date range
         for e in events:
-            sa = e.get("status", {}).get("startsAt") or ""
-            if sa >= starts_after and sa <= starts_before:
+            try:
+                start = timestamp(e["status"]["startsAt"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if sa_dt <= start <= sb_dt:
                 all_events.append(e)
 
         month += 1

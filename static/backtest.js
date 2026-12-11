@@ -32,7 +32,7 @@ function renderBacktest(data) {
   const s = data.summary;
   if (!s.total_matches) {
     document.getElementById('content').innerHTML =
-      '<div class="empty-state">No settled matches with opening odds were available for this period. Try a longer window.</div>';
+      '<div class="empty-state">No settled matches have verified opening quotes and result timestamps in this period. <a href="/research">View tournament research</a>.</div>';
     return;
   }
   let html = '';

@@ -7,23 +7,25 @@ Build Training Data — combine historical + API matches into training arrays.
 - Random home/away assignment with deterministic hash
 """
 
+import argparse
 import hashlib
 import json
 import os
 import pickle
+from datetime import datetime, timedelta
 
 import numpy as np
 
+from build_feature_store import get_ranking_at_date
 from feature_engine import (
     FEATURE_NAMES,
     NUM_FEATURES,
     build_feature_vector,
     extract_odds_features_from_event,
-    flip_features,
 )
 from nn_model import determine_winner
-from player_resolver import get_sackmann_id, load_mapping
 from splits import chronological_order, is_holdout
+from tournament_replay import event_times, local_archive, observed_event, timestamp
 
 BASE_DIR = os.path.dirname(__file__)
 CACHE_DIR = os.path.join(BASE_DIR, "cache")
@@ -35,6 +37,14 @@ def deterministic_flip(key_str):
     """Deterministic coin flip based on hash of a string."""
     h = hashlib.md5(key_str.encode()).hexdigest()
     return int(h, 16) % 2 == 0
+
+
+def known_ranking(store, player_id, as_of):
+    history = store.get("rankings", {}).get(player_id, [])
+    if not history or history[0][0] > as_of:
+        return {}
+    rank, points = get_ranking_at_date(history, as_of)
+    return {"player_id": player_id, "ranking": {"rank": rank, "points": points}}
 
 
 def build_historical_samples(store):
@@ -51,42 +61,42 @@ def build_historical_samples(store):
         if date < "20000101":
             continue
 
-        w_stats = record["winner_stats"]
-        l_stats = record["loser_stats"]
+        # A tournament start date alone cannot order its results. Only use
+        # rankings published on an earlier calendar day for these coarse rows.
+        prior_day = (datetime.strptime(date, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+        home_id, away_id = record["winner_id"], record["loser_id"]
+        key = f"{record['league']}_{record['tourney_id']}_{record['match_num']}"
+        home_won = deterministic_flip(key)
+        if not home_won:
+            home_id, away_id = away_id, home_id
+        home_stats = known_ranking(store, home_id, prior_day)
+        away_stats = known_ranking(store, away_id, prior_day)
         surface = record["surface"]
         round_val = record["round"]
         level = record["tourney_level"]
         best_of = record["best_of"]
         league = record["league"]
 
-        # Build feature vector (winner = home perspective)
+        # The label orientation matches the assigned home player.
         vec = build_feature_vector(
             odds_features=None,
-            home_stats=w_stats,
-            away_stats=l_stats,
+            home_stats=home_stats,
+            away_stats=away_stats,
             surface=surface,
             round_val=round_val,
             tourney_level=level,
             best_of=best_of,
             league=league,
             has_odds=False,
-            has_history=True,
+            has_history=bool(home_stats and away_stats),
         )
 
         if np.isnan(vec).any():
             skipped += 1
             continue
 
-        # Deterministic home/away assignment
-        match_key = f"{record['tourney_id']}_{record['match_num']}"
-        if deterministic_flip(match_key):
-            # Winner is "home"
-            X.append(vec)
-            y.append(1)
-        else:
-            # Winner is "away" — flip features
-            X.append(flip_features(vec))
-            y.append(0)
+        X.append(vec)
+        y.append(int(home_won))
 
         meta.append({
             "date": date,
@@ -122,7 +132,8 @@ def build_api_samples(store):
     """Build training samples from API cached events."""
     import glob as globmod
 
-    mapping = load_mapping()
+    archive = local_archive()
+    seen = set()
     files = sorted(globmod.glob(os.path.join(CACHE_DIR, "events_*.json")))
 
     print(f"  Processing {len(files)} API cache files...")
@@ -131,8 +142,7 @@ def build_api_samples(store):
     matched = 0
     unmatched = 0
     no_winner = 0
-    overlap_skipped = 0
-    store_end = store_last_date(store)
+    opening_skipped = 0
 
     for filepath in files:
         with open(filepath) as f:
@@ -154,45 +164,31 @@ def build_api_samples(store):
             if not home_tid or not away_tid:
                 continue
 
-            # Resolve to Sackmann IDs
-            home_sid = get_sackmann_id(home_tid, mapping)
-            away_sid = get_sackmann_id(away_tid, mapping)
-
-            # Extract odds
-            hml = event.get("odds", {}).get("points-home-game-ml-home", {})
-            has_opening = bool(hml.get("openFairOdds"))
-            odds_features = extract_odds_features_from_event(
-                event, use_opening=has_opening
-            )
-
-            # Get match date
-            date = status.get("startsAt", "")[:10]
-            date_compact = date.replace("-", "")
-
-            # Build player stats from store
-            league = event.get("leagueID", "ATP")
-            has_history = bool(home_sid) and bool(away_sid)
-
-            if has_history and stats_include_match(store_end, date_compact):
-                # The stored stats already include this match; skip it rather
-                # than train on features that know the result.
-                overlap_skipped += 1
+            event_id = event.get("eventID")
+            if not event_id or event_id in seen:
                 continue
-
+            snapshot = observed_event(event)
+            quoted, settled = event_times(event) if snapshot else (None, None)
+            odds_features = extract_odds_features_from_event(snapshot or event, use_opening=True)
+            if odds_features is None:
+                opening_skipped += 1
+                continue
+            try:
+                day = timestamp(status["startsAt"])
+            except (KeyError, ValueError, AttributeError):
+                continue
+            date_compact = day.strftime("%Y%m%d")
+            league = event.get("leagueID", "ATP")
+            home_stats, away_stats = archive.joined(event) if archive else ({}, {})
+            has_history = bool(home_stats and away_stats)
             if has_history:
-                # Look up stats from the store's rolling state
-                # Get stats for both players
-                home_stats = _lookup_player_stats(
-                    store, home_sid, away_sid, date_compact, "Hard"
-                )
-                away_stats = _lookup_player_stats(
-                    store, away_sid, home_sid, date_compact, "Hard"
-                )
                 matched += 1
             else:
-                home_stats = {}
-                away_stats = {}
                 unmatched += 1
+                home_stats, away_stats = {}, {}
+            if archive and (source := archive.observation(event)) and source.home_won != bool(winner):
+                raise ValueError(f"Contradictory archived winner for {event_id}")
+            seen.add(event_id)
 
             # Build feature vector (home perspective)
             vec = build_feature_vector(
@@ -221,14 +217,18 @@ def build_api_samples(store):
                 "league": league,
                 "surface": "Hard",
                 "source": "api",
-                "has_opening": has_opening,
+                "winner": label,
+                "features_sha256": hashlib.sha256(np.asarray(vec, dtype="<f4").tobytes()).hexdigest(),
+                "has_opening": True,
+                "opening_observed_at": quoted.isoformat() if quoted else None,
+                "result_observed_at": settled.isoformat() if settled else None,
                 "home": event["teams"]["home"]["names"]["long"],
                 "away": event["teams"]["away"]["names"]["long"],
                 "event_id": event.get("eventID", ""),
             })
 
     print(f"  API: {len(X)} samples (matched={matched}, unmatched={unmatched}, "
-          f"no_winner={no_winner}, skipped_overlap_with_history={overlap_skipped})")
+          f"no_winner={no_winner}, skipped_without_opening={opening_skipped})")
     return X, y, meta
 
 
@@ -391,16 +391,16 @@ def _compute_fatigue(schedule, date_str):
     return {"days_since_last": days_since, "matches_14d": matches_14d}
 
 
-def build_training_data():
+def build_training_data(*, observed_only=False):
     """Build and save training/test datasets."""
     print("Loading feature store...")
-    with open(STORE_FILE, "rb") as f:
-        store = pickle.load(f)
-    print(f"  Loaded: {len(store['records'])} records")
-
-    # Build historical samples
-    print("\nBuilding historical samples...")
-    hist_X, hist_y, hist_meta = build_historical_samples(store)
+    if observed_only:
+        store = {}
+        hist_X, hist_y, hist_meta = [], [], []
+    else:
+        with open(STORE_FILE, "rb") as f:
+            store = pickle.load(f)
+        hist_X, hist_y, hist_meta = build_historical_samples(store)
 
     # Build API samples
     print("\nBuilding API samples...")
@@ -424,8 +424,18 @@ def build_training_data():
     # Test rows need opening odds; holdout-period rows without them are dropped
     # (a closing quote carries information from after the open).
     dates = [m["date"] for m in all_meta]
-    train_mask = np.array([d < "20260301" for d in dates])
-    test_mask = np.array([is_holdout(m) for m in all_meta])
+    train_mask = np.array([d < "20260301" for d in dates], dtype=bool)
+    test_mask = np.array([is_holdout(m) for m in all_meta], dtype=bool)
+    if observed_only:
+        cutoff = timestamp("2026-03-01T00:00:00Z")
+        train_mask &= np.array([bool(m.get("opening_observed_at") and m.get("result_observed_at")
+                                     and timestamp(m["result_observed_at"]) < cutoff)
+                                for m in all_meta], dtype=bool)
+        test_mask &= np.array([bool(m.get("opening_observed_at") and m.get("result_observed_at")
+                                    and timestamp(m["opening_observed_at"]) >= cutoff)
+                               for m in all_meta], dtype=bool)
+    if not train_mask.any() or not test_mask.any():
+        raise ValueError("Need eligible observations in both the training and holdout windows")
 
     X_train, y_train = X[train_mask], y[train_mask]
     X_test, y_test = X[test_mask], y[test_mask]
@@ -468,4 +478,6 @@ def build_training_data():
 
 
 if __name__ == "__main__":
-    build_training_data()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--observed-only", action="store_true", help="require timestamped quotes and results")
+    build_training_data(observed_only=parser.parse_args().observed_only)
