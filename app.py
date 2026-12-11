@@ -462,12 +462,15 @@ def get_mega_parlays():
 def get_parlay_backtest():
     """Return cached parlay backtest results."""
     report_path = os.path.join(os.path.dirname(__file__), "model", "parlay_backtest.json")
-    if os.path.exists(report_path):
+    try:
         with open(report_path) as f:
             report = json.load(f)
-        if report.get("config", {}).get("odds_basis") == "opening":
-            return jsonify({"success": True, **report})
-    return jsonify({"success": False, "error": "Run mega_parlay.py to generate an opening-odds report"}), 404
+        if isinstance(report, dict) and isinstance(report.get("config"), dict):
+            if report["config"].get("odds_basis") == "observed_paired_opening_v1":
+                return jsonify({"success": True, **report})
+    except (OSError, ValueError):
+        pass
+    return jsonify({"success": False, "error": "Generate a new replay with timestamped opening quotes"}), 404
 
 
 @app.route("/api/props-parlay", methods=["POST"])
@@ -506,6 +509,35 @@ def get_props_parlay():
     except Exception:
         logger.exception("Props prediction failed")
         return jsonify({"success": False, "error": "Props prediction failed"}), 500
+
+
+@app.get("/research")
+def tournament_research():
+    """Render a local research artifact or an explicitly selected synthetic fixture."""
+    from pathlib import Path
+
+    from jinja2 import UndefinedError
+
+    from tournament_replay import DEFAULT_REPORT, SCHEMA, evaluate, read_archive
+
+    example = req.args.get("source") == "example"
+    report, error = None, None
+    if example:
+        fixture = Path(__file__).parent / "examples" / "synthetic-observations.jsonl"
+        report = evaluate(*read_archive(fixture))
+    elif DEFAULT_REPORT.exists():
+        try:
+            with DEFAULT_REPORT.open() as f:
+                report = json.load(f)
+            if not isinstance(report, dict) or report.get("schema_version") != SCHEMA:
+                raise ValueError("Unsupported report version")
+            for key in ("pooled", "folds", "input_sha256", "input_rows", "cold_start_folds", "fold_bootstrap_95", "calibration"):
+                if key not in report:
+                    raise ValueError("Incomplete report")
+            return render_template("research.html", report=report, example=example, error=None)
+        except (OSError, TypeError, KeyError, ValueError, UndefinedError):
+            report, error = None, "The saved report could not be read. Regenerate it with the replay command."
+    return render_template("research.html", report=report, example=example, error=error)
 
 
 @app.route("/backtest")
