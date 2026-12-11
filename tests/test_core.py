@@ -53,9 +53,18 @@ def test_api_samples_skip_matches_already_in_store_history():
     assert not btd.stats_include_match("", "20250110")
 
 
+def _previous_checkpoint():
+    from tournament_replay import artifact_metadata
+
+    return artifact_metadata([{"opening_observed_at": "2026-01-01T07:00:00Z",
+                               "result_observed_at": "2026-01-01T12:00:00Z"}])
+
+
 def _historical_event():
     return {
         "eventID": "match-1",
+        "opening_observed_at": "2026-03-01T08:00:00Z",
+        "result_observed_at": "2026-03-01T18:00:00Z",
         "leagueID": "ATP",
         "status": {"startsAt": "2026-03-01T15:00:00Z", "completed": True},
         "teams": {
@@ -71,6 +80,7 @@ def _historical_event():
             },
             "points-away-game-ml-away": {
                 "openFairOdds": "-110",
+                "openBookOdds": "-130",
                 "fairOdds": "+225",
             },
         },
@@ -99,7 +109,7 @@ def test_parlay_replay_books_only_opening_prices():
             return np.array([[0.2, 0.8]])
 
     event = _historical_event()
-    models = {"full": HomeFavorite()}
+    models = {"full": HomeFavorite(), "replay_metadata": _previous_checkpoint()}
     assert score_match_for_parlay(event, models)["book_odds"] == "+400"
     assert score_match_for_parlay(event, models, opening_only=True)["book_odds"] == "+120"
 
@@ -120,11 +130,11 @@ def test_match_backtest_uses_opening_odds_and_avoids_final_store(monkeypatch):
 
     monkeypatch.setattr(mega_predict, "is_available", lambda: True)
     monkeypatch.setattr(mega_predict, "_load_models", lambda: None)
-    monkeypatch.setattr(mega_predict, "_xgb_models", {"full": HomeFavorite()})
+    monkeypatch.setattr(mega_predict, "_xgb_models", {"full": HomeFavorite(), "replay_metadata": _previous_checkpoint()})
     monkeypatch.setattr(mega_predict, "_get_player_stats", reject_final_store)
     event = _historical_event()
     missing_opening = _historical_event()
-    del missing_opening["odds"]["points-away-game-ml-away"]["openFairOdds"]
+    del missing_opening["odds"]["points-away-game-ml-away"]["openBookOdds"]
 
     report = analyze_events([event, missing_opening])
 

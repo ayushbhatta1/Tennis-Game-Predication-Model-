@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tournament replay · TennisPredict</title><link rel="stylesheet" href="{{ url_for('static',filename='ui.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='research.css') }}"></head>
+<body><a class="skip-link" href="#main">Skip to results</a>
+<header><nav aria-label="Research navigation"><a href="/backtest">← Backtest</a><a href="/">TennisPredict</a></nav></header>
+<main id="main"><h1>Tournament replay</h1>
+<p class="intro">Player ratings freeze at each tournament’s first opening quote. Compare them with the market price observed at each match’s own opening.</p>
+<nav class="switch" aria-label="Report source"><a href="/research" {% if not example %}aria-current="page"{% endif %}>Local archive</a><a href="/research?source=example" {% if example %}aria-current="page"{% endif %}>Synthetic example</a></nav>
+{% if not report %}<section class="empty"><h2>{{ 'Report unavailable' if error else 'No local replay yet' }}</h2><p>{{ error or 'Generate a report from licensed, timestamped observations to inspect tournament results here.' }}</p><code>python tournament_replay.py cache/observations.jsonl</code></section>
+{% else %}
+{% if example %}<p class="sample">Synthetic fixture · These players, quotes and results are invented to demonstrate the replay.</p>{% else %}<p class="sample">Local input · Dates and source provenance are supplied by the archive owner.</p>{% endif %}
+<div class="summary"><div><small>Scored tournaments</small><strong>{{ report.folds|length }}</strong></div><div><small>Scored matches</small><strong>{{ report.pooled.elo.n if report.pooled else 0 }}</strong></div><div><small>Warm-up tournaments</small><strong>{{ report.cold_start_folds|length }}</strong></div></div>
+{% if report.folds %}<section><h2>Forecast error by tournament</h2><p>Lower Brier scores mean smaller probability errors. Both columns use the same matches.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Tournament</th><th scope="col">Prior results</th><th scope="col">Matches</th><th scope="col">Elo</th><th scope="col">Market</th></tr></thead><tbody>
+{% for f in report.folds %}<tr><th scope="row">{{ f.tournament }}</th><td>{{ f.earlier_results }}</td><td>{{ f.elo.n }}</td><td>{{ '%.3f'|format(f.elo.brier) }}</td><td>{{ '%.3f'|format(f.market.brier) }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section><h2>Calibration</h2><p>Average predicted home-win probability compared with the observed share of home wins, grouped in 20-point bands.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Band</th><th>Matches</th><th>Forecast</th><th>Observed</th></tr></thead><tbody>{% for name,bins in report.calibration.items() %}{% for b in bins %}<tr><th scope="row">{{ name|capitalize }}</th><td>{{ b.bin*20 }}–{{ (b.bin+1)*20 }}%</td><td>{{ b.n }}</td><td>{{ '%.1f'|format(100*b.mean_home_probability) }}%</td><td>{{ '%.1f'|format(100*b.home_win_fraction) }}%</td></tr>{% endfor %}{% endfor %}</tbody></table></div></section>
+{% if report.fold_bootstrap_95 %}<p>Mean tournament Brier difference (Elo minus market) <b>{{ '%+.3f'|format(report.mean_fold_brier_difference) }}</b>. The middle 95% of tournament-resampled estimates runs from {{ '%+.3f'|format(report.fold_bootstrap_95[0]) }} to {{ '%+.3f'|format(report.fold_bootstrap_95[1]) }}. Few or overlapping tournaments limit interpretation.</p>{% endif %}
+{% else %}<p>All tournaments opened before any earlier result was available. Add prior history to score these folds.</p>{% endif %}
+<details><summary>Archive and method</summary><p>{{ report.input_rows }} observations · {{ report.method }} · schema {{ report.schema_version }}</p><code>{{ report.input_sha256 }}</code></details>{% endif %}
+</main></body></html>

@@ -211,6 +211,8 @@ def compute_calibration(y_true, y_pred):
 
 def evaluate():
     """Run full evaluation on all models."""
+    scope = "Exploratory date-split arrays; feature capture and checkpoint availability are unverified."
+    print(scope)
     print("Loading test data...")
     X_test, y_test, test_meta, feature_names = load_test_data()
     print(f"Test set: {len(X_test)} matches")
@@ -250,10 +252,11 @@ def evaluate():
     results = {k: v for k, v in overall.items() if k in predictions}
     if not results:
         print("\nNo trained models found; only baselines were scored.")
-        return {"test_size": len(X_test), "results": all_results}
+        return {"evaluation_scope": scope, "test_size": len(X_test), "results": all_results}
 
     # === Calibration for best model ===
     # Highest test accuracy is reported for description only; nothing is tuned on it.
+    print("Model breakdown selected after observing test accuracy; these slices are descriptive.")
     best_model = max(results, key=lambda k: results[k]["accuracy"])
     best_preds = predictions[best_model]
     cal = compute_calibration(y_test, best_preds)
@@ -305,6 +308,8 @@ def evaluate():
 
     # === Save report ===
     report = {
+        "evaluation_scope": scope,
+        "selection": "highest observed test accuracy, exploratory",
         "test_size": len(X_test),
         "results": all_results,
         "best_model": best_model,

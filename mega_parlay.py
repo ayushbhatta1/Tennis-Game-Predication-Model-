@@ -22,10 +22,13 @@ import pickle
 from collections import defaultdict
 from datetime import datetime
 from itertools import combinations
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 
 from nn_model import determine_winner
+from tournament_replay import event_times, local_archive, observed_event, timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +69,14 @@ def load_xgb_model():
 def xgb_predict_event(event, xgb_models, *, opening_only=False):
     """Fast XGBoost prediction for a single event."""
     from feature_engine import build_feature_vector, extract_odds_features_from_event
+    from tournament_replay import eligible_artifact
 
+    if opening_only and not eligible_artifact((xgb_models or {}).get("replay_metadata"), event):
+        return None
+    if opening_only:
+        event = observed_event(event)
+        if event is None:
+            return None
     if xgb_models is None:
         return None
 
@@ -82,13 +92,16 @@ def xgb_predict_event(event, xgb_models, *, opening_only=False):
         return None
 
     league = event.get("leagueID", "ATP")
+    archive = local_archive() if opening_only else None
+    hs, aws = archive.joined(event) if archive else ({}, {})
+    has_history = bool(hs and aws)
     vec = build_feature_vector(
         odds_features=odds_features,
-        home_stats={},
-        away_stats={},
+        home_stats=hs if has_history else {},
+        away_stats=aws if has_history else {},
         league=league,
         has_odds=True,
-        has_history=False,
+        has_history=has_history,
     )
     vec = np.nan_to_num(vec, 0.0).reshape(1, -1)
 
@@ -114,6 +127,9 @@ def get_best_book_odds(event, side, *, opening_only=False):
         best_odds_str = market.get("bookOdds")
     best_decimal = odds_to_decimal(best_odds_str) if best_odds_str else None
     best_book = "consensus"
+
+    if opening_only:
+        return best_odds_str, best_decimal, best_book
 
     # Check individual bookmakers for better odds
     for bk_name, bk_data in market.get("byBookmaker", {}).items():
@@ -280,6 +296,33 @@ def check_parlay_result(parlay, results_map):
     return all_won, leg_results
 
 
+def opening_slate(events):
+    """Only prices actually observed at the same decision instant can be combined."""
+    by_id = {}
+    for event in events:
+        event_id = event.get("eventID")
+        snapshot = observed_event(event)
+        if not event_id or snapshot is None:
+            continue
+        quote, settlement = event_times(snapshot)
+        winner = determine_winner(event)
+        if settlement is None or winner is None:
+            continue
+        archive = local_archive()
+        match = archive.observation(snapshot) if archive else None
+        if match and match.home_won != bool(winner):
+            raise ValueError(f"Contradictory result for {event_id}")
+        record = (quote, settlement, snapshot["odds"], event["teams"], winner,
+                  timestamp(event["status"]["startsAt"]), event.get("leagueID"))
+        if event_id in by_id and by_id[event_id][0] != record:
+            raise ValueError(f"Conflicting cached observations for {event_id}")
+        by_id[event_id] = record, snapshot
+    if not by_id:
+        return []
+    first_quote = min(record[0] for record, _ in by_id.values())
+    return [snapshot for record, snapshot in by_id.values() if record[0] == first_quote]
+
+
 def backtest_parlays(
     min_confidence=60,
     num_legs=3,
@@ -327,7 +370,10 @@ def backtest_parlays(
         for e in events:
             s = e.get("status", {})
             if s.get("completed") and not s.get("cancelled") and e.get("odds"):
-                date = s.get("startsAt", "")[:10]
+                try:
+                    date = timestamp(s["startsAt"]).date().isoformat()
+                except (KeyError, ValueError):
+                    continue
                 if start_date <= date <= end_date:
                     all_events.append(e)
 
@@ -336,7 +382,7 @@ def backtest_parlays(
     # Group events by date
     by_date = defaultdict(list)
     for e in all_events:
-        date = e["status"]["startsAt"][:10]
+        date = timestamp(e["status"]["startsAt"]).date().isoformat()
         by_date[date].append(e)
 
     dates = sorted(by_date.keys())
@@ -350,7 +396,7 @@ def backtest_parlays(
     for date in dates:
         day_events = by_date[date]
         day_legs = []
-        for event in day_events:
+        for event in opening_slate(day_events):
             leg = score_match_for_parlay(event, xgb_models, opening_only=True)
             if leg:
                 day_legs.append(leg)
@@ -518,7 +564,8 @@ def backtest_parlays(
             "bet_size": bet_size,
             "start_date": start_date,
             "end_date": end_date,
-            "odds_basis": "opening",
+            "odds_basis": "observed_paired_opening_v1",
+            "decision_time": "earliest simultaneous observed opening in the dated slate",
         },
         "summary": {
             "total_bets": total_bets,
@@ -544,8 +591,13 @@ def backtest_parlays(
     }
 
     out_path = os.path.join(MODEL_DIR, "parlay_backtest.json")
-    with open(out_path, "w") as f:
-        json.dump(results, f, indent=2)
+    with NamedTemporaryFile(mode="w", dir=MODEL_DIR, delete=False) as f:
+        try:
+            json.dump(results, f, indent=2, allow_nan=False)
+            f.close()
+            os.replace(f.name, out_path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
     logger.info(f"\n  Results saved to {out_path}")
 
     return results
