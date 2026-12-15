@@ -306,9 +306,9 @@ def extract_odds_features_from_event(event, use_opening=False):
     # Bookmakers
     bk_data = hml.get("byBookmaker", {})
     bk_probs = []
+    bookmaker_odds_field = "openOdds" if use_opening else "odds"
     for bd in bk_data.values():
-        key = "openOdds" if use_opening else "odds"
-        p = atp(bd.get(key) or bd.get("odds"))
+        p = atp(bd.get(bookmaker_odds_field))
         if p:
             bk_probs.append(p)
 
@@ -344,7 +344,7 @@ def extract_odds_features_from_event(event, use_opening=False):
         "ou_prob": ou_prob,
         "set1_home_prob": set1_home,
         "set1_away_prob": set1_away,
-        "bk_count_norm": min(len(bk_data) / 30.0, 1.0),
+        "bk_count_norm": min((len(bk_probs) if use_opening else len(bk_data)) / 30.0, 1.0),
         "bk_spread": bk_spread,
         "bk_consensus_home": bk_consensus,
         "fav_margin": abs(hf - af),
