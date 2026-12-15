@@ -26,9 +26,11 @@ def test_fit_and_reload_checkpoint(tmp_path, monkeypatch):
     features = np.random.default_rng(10).random((8, 18), dtype=np.float32)
     labels = np.array([0, 1] * 4)
     dates = ["2026-01-11"] * 4 + ["2026-02-04"] * 2 + ["2026-03-04"] * 2
-    meta = [{"date": d, "has_opening": True} for d in dates]
+    meta = [{"date": d, "has_opening": True, "event_id": str(i),
+             "opening_observed_at": d + "T08:00:00Z", "result_observed_at": d + "T18:00:00Z"}
+            for i, d in enumerate(dates)]
     monkeypatch.setattr(nn_model, "load_dataset", lambda: (features, labels, meta))
-    results, fitted, mean, std = nn_model.train_model(model_dir=tmp_path, epochs=2)
+    results, fitted, mean, std = nn_model.train_model(model_dir=tmp_path, epochs=2, observed_only=True)
     assert (results["train_size"], results["validation_size"], results["test_size"]) == (4, 2, 2)
     np.testing.assert_allclose(mean, features[:4].mean(axis=0))
     monkeypatch.setattr(nn_predict, "MODEL_DIR", str(tmp_path))
@@ -42,7 +44,11 @@ def test_fit_and_reload_checkpoint(tmp_path, monkeypatch):
         torch.testing.assert_close(fitted(sample), model(sample))
     monkeypatch.setattr(nn_predict, "extract_features", lambda event, use_opening: features[0])
     assert nn_predict.nn_predict_event({"status": {"startsAt": "2026-02-03"}}, use_opening=True) is None
-    march = {"status": {"startsAt": "2026-03-01"}}
+    march = {"eventID": "fixture", "status": {"startsAt": "2026-03-01T12:00:00Z"},
+             "opening_observed_at": "2026-03-01T08:00:00Z",
+             "teams": {"home": {"teamID": "a"}, "away": {"teamID": "b"}},
+             "odds": {f"points-{side}-game-ml-{side}": {"openBookOdds": -110}
+                      for side in ("home", "away")}}
     assert nn_predict.nn_predict_event(march, use_opening=True) is not None
 
     # Legacy artifacts support live inference but cannot establish a holdout.

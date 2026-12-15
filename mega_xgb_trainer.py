@@ -21,6 +21,7 @@ import xgboost as xgb
 from sklearn.metrics import accuracy_score, log_loss
 
 from splits import temporal_validation_split
+from tournament_replay import artifact_metadata, timestamp
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -54,6 +55,11 @@ def _temporal_val_split(train_X, train_y, train_meta, val_frac=0.10):
     """Latest ~val_frac of training rows (by date, whole days) are validation."""
     tr_idx, va_idx = temporal_validation_split(
         [m.get("date", "") for m in train_meta], val_frac)
+    if all(m.get("opening_observed_at") and m.get("result_observed_at") for m in train_meta):
+        first_validation_quote = min(timestamp(train_meta[i]["opening_observed_at"]) for i in va_idx)
+        tr_idx = [i for i in tr_idx if timestamp(train_meta[i]["result_observed_at"]) < first_validation_quote]
+        if not tr_idx:
+            raise ValueError("No fitted labels precede the first validation quote")
     return (train_X[tr_idx], train_y[tr_idx],
             train_X[va_idx], train_y[va_idx])
 
@@ -183,6 +189,17 @@ def train():
     # ------------------------------------------------------------------
     print("\nLoading data ...")
     train_X, train_y, test_X, test_y, feature_names, train_meta = _load_data()
+    with open(os.path.join(MODEL_DIR, "test_meta.json")) as f:
+        test_meta = json.load(f)
+    if len(train_meta) != len(train_X) or len(test_meta) != len(test_X):
+        raise ValueError("Array rows and sample manifests differ in length")
+    provenance = artifact_metadata(train_meta)
+    observed = provenance["last_result_observed_at"] is not None
+    if observed:
+        cutoff = timestamp(provenance["last_result_observed_at"])
+        observed = all(m.get("opening_observed_at") and m.get("result_observed_at")
+                       and timestamp(m["opening_observed_at"]) > cutoff for m in test_meta)
+    print("Observed holdout" if observed else "Exploratory holdout: full quote and label timing unavailable")
     print(f"  train: {train_X.shape}   test: {test_X.shape}")
     print(f"  features: {len(feature_names)}")
 
@@ -275,6 +292,7 @@ def train():
         "history": models["history"],
         "odds": models["odds"],
         "norm_params": norm_params,
+        "replay_metadata": provenance,
     }
     os.makedirs(MODEL_DIR, exist_ok=True)
     with open(save_path, "wb") as f:
