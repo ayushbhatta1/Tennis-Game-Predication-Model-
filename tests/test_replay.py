@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from nn_model import chronological_split
+from safe_load import record_model_hash
 
 
 def test_split_ignores_future_closing_quotes_and_undated_matches():
@@ -57,6 +58,7 @@ def test_fit_and_reload_checkpoint(tmp_path, monkeypatch):
     torch.save(old.state_dict(), tmp_path / "tennis_nn.pt")
     with (tmp_path / "norm_params.pkl").open("wb") as f:
         pickle.dump({"mean": mean, "std": std, "input_size": 18}, f)
+    record_model_hash(tmp_path / "norm_params.pkl", tmp_path)
     assert nn_predict.nn_predict_event(march) is not None
     assert nn_predict.nn_predict_event(march, use_opening=True) is None
 

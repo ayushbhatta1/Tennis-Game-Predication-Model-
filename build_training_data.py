@@ -11,7 +11,6 @@ import argparse
 import hashlib
 import json
 import os
-import pickle
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -24,6 +23,7 @@ from feature_engine import (
     extract_odds_features_from_event,
 )
 from nn_model import determine_winner
+from safe_load import load_trusted_pickle
 from splits import chronological_order, is_holdout
 from tournament_replay import event_times, local_archive, observed_event, timestamp
 
@@ -398,8 +398,7 @@ def build_training_data(*, observed_only=False):
         store = {}
         hist_X, hist_y, hist_meta = [], [], []
     else:
-        with open(STORE_FILE, "rb") as f:
-            store = pickle.load(f)
+        store = load_trusted_pickle(STORE_FILE, MODEL_DIR)
         hist_X, hist_y, hist_meta = build_historical_samples(store)
 
     # Build API samples

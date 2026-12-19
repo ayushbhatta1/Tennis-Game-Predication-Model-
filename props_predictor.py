@@ -25,6 +25,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from safe_load import load_trusted_pickle, record_model_hash
+
 BASE_DIR = os.path.dirname(__file__)
 HIST_DIR = os.path.join(BASE_DIR, "historical")
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -211,8 +213,7 @@ def build_props_store():
     feature_store_path = FEATURE_STORE_FILE
     if os.path.exists(feature_store_path):
         print("Loading ELO ratings from feature_store.pkl...")
-        with open(feature_store_path, "rb") as f:
-            fs = pickle.load(f)
+        fs = load_trusted_pickle(feature_store_path, MODEL_DIR)
         elo = fs.get("elo", {})
         print(f"  {len(elo)} player ELO ratings loaded")
     else:
@@ -427,6 +428,7 @@ def build_props_store():
     os.makedirs(MODEL_DIR, exist_ok=True)
     with open(PROPS_STORE_FILE, "wb") as f:
         pickle.dump(store, f, protocol=pickle.HIGHEST_PROTOCOL)
+    record_model_hash(PROPS_STORE_FILE, MODEL_DIR)
 
     size_mb = os.path.getsize(PROPS_STORE_FILE) / 1024 / 1024
     print(f"\nProps store saved to {PROPS_STORE_FILE} ({size_mb:.1f} MB)")
@@ -531,13 +533,11 @@ def _load_props_store():
     if not os.path.exists(PROPS_STORE_FILE):
         raise FileNotFoundError(f"Props store not found at {PROPS_STORE_FILE}. Run build_props_store() first.")
 
-    with open(PROPS_STORE_FILE, "rb") as f:
-        _props_store = pickle.load(f)
+    _props_store = load_trusted_pickle(PROPS_STORE_FILE, MODEL_DIR)
 
     # Also load ELO from feature store for win probability estimates
     if os.path.exists(FEATURE_STORE_FILE):
-        with open(FEATURE_STORE_FILE, "rb") as f:
-            fs = pickle.load(f)
+        fs = load_trusted_pickle(FEATURE_STORE_FILE, MODEL_DIR)
         _feature_store_elo = {
             "elo": fs.get("elo", {}),
             "surface_elo": fs.get("surface_elo", {}),

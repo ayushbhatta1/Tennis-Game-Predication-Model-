@@ -4,13 +4,13 @@ Loads the trained model and predicts upcoming events.
 """
 
 import os
-import pickle
 from datetime import date
 
 import torch
 import torch.nn as nn
 
 from nn_model import extract_features, served_probability
+from safe_load import load_trusted_pickle
 from tournament_replay import eligible_artifact, observed_event
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
@@ -57,8 +57,7 @@ def load_nn_model():
         # Legacy pairs remain usable for live predictions from trusted artifacts.
         if not os.path.exists(params_path):
             return None, None, None
-        with open(params_path, "rb") as f:
-            params = pickle.load(f)
+        params = load_trusted_pickle(params_path, MODEL_DIR)
         weights = checkpoint
         mean, std = params["mean"], params["std"]
         holdout_start = None

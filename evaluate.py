@@ -7,10 +7,11 @@ per-surface, per-league, upset detection.
 
 import json
 import os
-import pickle
 
 import numpy as np
 from sklearn.metrics import accuracy_score, log_loss
+
+from safe_load import load_trusted_pickle
 
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -33,8 +34,7 @@ def get_model_predictions(X_test, test_meta):
     # XGBoost
     xgb_path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if os.path.exists(xgb_path):
-        with open(xgb_path, "rb") as f:
-            xgb_data = pickle.load(f)
+        xgb_data = load_trusted_pickle(xgb_path, MODEL_DIR)
         for variant in ["full", "history", "odds"]:
             model = xgb_data.get(variant)
             if model:
@@ -53,8 +53,7 @@ def get_model_predictions(X_test, test_meta):
             import torch
             import torch.nn as nn
 
-            with open(nn_params_path, "rb") as f:
-                params = pickle.load(f)
+            params = load_trusted_pickle(nn_params_path, MODEL_DIR)
 
             mean, std = params["mean"], params["std"]
             input_size = params["input_size"]
@@ -104,8 +103,7 @@ def get_model_predictions(X_test, test_meta):
     # CatBoost / LightGBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     if os.path.exists(gbm_path):
-        with open(gbm_path, "rb") as f:
-            gbm_data = pickle.load(f)
+        gbm_data = load_trusted_pickle(gbm_path, MODEL_DIR)
         for model_type in ["catboost", "lgbm"]:
             for variant in ["full", "history", "odds"]:
                 key = f"{model_type}_{variant}"
@@ -126,8 +124,7 @@ def get_model_predictions(X_test, test_meta):
     # Ensemble
     ens_path = os.path.join(MODEL_DIR, "mega_ensemble.pkl")
     if os.path.exists(ens_path):
-        with open(ens_path, "rb") as f:
-            ens = pickle.load(f)
+        ens = load_trusted_pickle(ens_path, MODEL_DIR)
         # Reconstruct stacking input
         model_names = ens["model_names"]
         stack_cols = []

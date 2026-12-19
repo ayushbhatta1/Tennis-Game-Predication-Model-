@@ -18,7 +18,6 @@ import glob
 import json
 import logging
 import os
-import pickle
 from collections import defaultdict
 from datetime import datetime
 from itertools import combinations
@@ -28,6 +27,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 
 from nn_model import determine_winner
+from safe_load import load_trusted_pickle
 from tournament_replay import event_times, local_archive, observed_event, timestamp
 
 logger = logging.getLogger(__name__)
@@ -62,8 +62,7 @@ def load_xgb_model():
     path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if not os.path.exists(path):
         return None
-    with open(path, "rb") as f:
-        return pickle.load(f)
+    return load_trusted_pickle(path, MODEL_DIR)
 
 
 def xgb_predict_event(event, xgb_models, *, opening_only=False):

@@ -10,12 +10,12 @@ Replaces nn_predict.py. Uses the full ensemble pipeline:
 
 import logging
 import os
-import pickle
 
 import numpy as np
 
 from feature_engine import build_feature_vector, extract_odds_features_from_event
 from player_resolver import get_sackmann_id, load_mapping
+from safe_load import load_trusted_pickle
 from tournament_replay import eligible_artifact, local_archive, observed_event
 
 BASE_DIR = os.path.dirname(__file__)
@@ -52,14 +52,12 @@ def _load_models():
     # Feature store (for player stats lookups)
     store_path = os.path.join(MODEL_DIR, "feature_store.pkl")
     if os.path.exists(store_path):
-        with open(store_path, "rb") as f:
-            _store = pickle.load(f)
+        _store = load_trusted_pickle(store_path, MODEL_DIR)
 
     # XGBoost
     xgb_path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if os.path.exists(xgb_path):
-        with open(xgb_path, "rb") as f:
-            _xgb_models = pickle.load(f)
+        _xgb_models = load_trusted_pickle(xgb_path, MODEL_DIR)
 
     # Neural Network
     nn_params_path = os.path.join(MODEL_DIR, "mega_nn_params.pkl")
@@ -71,8 +69,7 @@ def _load_models():
             torch = None  # PyTorch not installed: NN model unavailable
         if torch is not None:
             try:
-                with open(nn_params_path, "rb") as f:
-                    _nn_params = pickle.load(f)
+                _nn_params = load_trusted_pickle(nn_params_path, MODEL_DIR)
 
                 class MegaNN(nn.Module):
                     def __init__(self, input_size):
@@ -111,14 +108,12 @@ def _load_models():
     # GBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     if os.path.exists(gbm_path):
-        with open(gbm_path, "rb") as f:
-            _gbm_models = pickle.load(f)
+        _gbm_models = load_trusted_pickle(gbm_path, MODEL_DIR)
 
     # Ensemble
     ens_path = os.path.join(MODEL_DIR, "mega_ensemble.pkl")
     if os.path.exists(ens_path):
-        with open(ens_path, "rb") as f:
-            _ensemble = pickle.load(f)
+        _ensemble = load_trusted_pickle(ens_path, MODEL_DIR)
 
     _models_loaded = True
 
