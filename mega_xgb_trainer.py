@@ -20,6 +20,7 @@ import numpy as np
 import xgboost as xgb
 from sklearn.metrics import accuracy_score, log_loss
 
+from safe_load import record_model_hash
 from splits import temporal_validation_split
 from tournament_replay import artifact_metadata, timestamp
 
@@ -297,6 +298,7 @@ def train():
     os.makedirs(MODEL_DIR, exist_ok=True)
     with open(save_path, "wb") as f:
         pickle.dump(payload, f)
+    record_model_hash(save_path, MODEL_DIR)
     print(f"\n  Saved to {save_path}")
 
     return models, results

@@ -14,6 +14,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from safe_load import record_model_hash
+
 HIST_DIR = os.path.join(os.path.dirname(__file__), "historical")
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 
@@ -393,6 +395,7 @@ def train():
     os.makedirs(MODEL_DIR, exist_ok=True)
     with open(os.path.join(MODEL_DIR, "historical_xgb.pkl"), "wb") as f:
         pickle.dump(prod_model, f)
+    record_model_hash(os.path.join(MODEL_DIR, "historical_xgb.pkl"), MODEL_DIR)
     print("Saved to model/historical_xgb.pkl")
 
     return model, test_acc

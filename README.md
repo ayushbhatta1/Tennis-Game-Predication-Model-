@@ -25,6 +25,7 @@ Configuration is read from environment variables (or `.env`) by `config.py`:
 | `SPORTSGAMEODDS_API_KEY` | `app.py`, `backtester.py`, `fetch_everything.py` | `SGO_API_KEY` is still accepted. Without a key the app runs offline from `cache/`. |
 | `ODDS_API_KEY` | `scrape_matches.py` | Optional. |
 | `LOG_LEVEL` | app and parlay backtest | `INFO` by default. |
+| `TENNIS_TRUST_UNLISTED_MODELS` | `safe_load.py` (every `.pkl` loader) | Set to `1` to load a `model/*.pkl` file that has no hash in `model/MANIFEST.sha256.json`, such as one trained before the manifest existed. Files outside `model/` and files whose hash changed are always refused. |
 
 Never commit real keys. A SportsGameOdds key was committed to this repository's history
 in the past; it must be treated as exposed and rotated at the provider.
@@ -94,7 +95,7 @@ python app.py          # http://127.0.0.1:5050
 
 Pages: `/` (upcoming matches), `/backtest` (settled matches with opening odds, read-only
 JSON at `/api/backtest?period=1month`), `/parlays`. The UI follows your system light/dark
-setting. The backtest navigation also links to the tournament dashboard at `/research`. Load only checkpoints and pickle files you trust.
+setting. The backtest navigation also links to the tournament dashboard at `/research`. Load only checkpoints and pickle files you trust. Training scripts record each pickle's SHA-256 in `model/MANIFEST.sha256.json`, and loaders refuse pickles outside `model/` or missing from or not matching that manifest.
 
 ## Tests and lint
 
