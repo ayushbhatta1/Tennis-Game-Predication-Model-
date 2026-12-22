@@ -4,13 +4,14 @@ Loads the trained model and predicts upcoming events.
 """
 
 import os
-import pickle
 from datetime import date
 
 import torch
 import torch.nn as nn
 
 from nn_model import extract_features, served_probability
+from safe_load import load_trusted_pickle
+from tournament_replay import eligible_artifact, observed_event
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "model")
 
@@ -56,8 +57,7 @@ def load_nn_model():
         # Legacy pairs remain usable for live predictions from trusted artifacts.
         if not os.path.exists(params_path):
             return None, None, None
-        with open(params_path, "rb") as f:
-            params = pickle.load(f)
+        params = load_trusted_pickle(params_path, MODEL_DIR)
         weights = checkpoint
         mean, std = params["mean"], params["std"]
         holdout_start = None
@@ -66,6 +66,7 @@ def load_nn_model():
     model = TennisNet(len(mean), widths)
     model.load_state_dict(weights)
     model.eval()
+    model.replay_metadata = checkpoint.get("replay_metadata")
     _model, _mean, _std, _holdout_start = model, mean, std, holdout_start
     return _model, _mean, _std
 
@@ -81,7 +82,10 @@ def nn_predict_event(event, *, use_opening=False):
 
     if use_opening:
         match_date = (event.get("status", {}).get("startsAt") or "")[:10]
-        if not _holdout_start:
+        if not _holdout_start or not eligible_artifact(model.replay_metadata, event):
+            return None
+        event = observed_event(event)
+        if event is None:
             return None
         try:
             if date.fromisoformat(match_date) < date.fromisoformat(_holdout_start):

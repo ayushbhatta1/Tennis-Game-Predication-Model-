@@ -10,12 +10,13 @@ Replaces nn_predict.py. Uses the full ensemble pipeline:
 
 import logging
 import os
-import pickle
 
 import numpy as np
 
 from feature_engine import build_feature_vector, extract_odds_features_from_event
 from player_resolver import get_sackmann_id, load_mapping
+from safe_load import load_trusted_pickle
+from tournament_replay import eligible_artifact, local_archive, observed_event
 
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -51,14 +52,12 @@ def _load_models():
     # Feature store (for player stats lookups)
     store_path = os.path.join(MODEL_DIR, "feature_store.pkl")
     if os.path.exists(store_path):
-        with open(store_path, "rb") as f:
-            _store = pickle.load(f)
+        _store = load_trusted_pickle(store_path, MODEL_DIR)
 
     # XGBoost
     xgb_path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if os.path.exists(xgb_path):
-        with open(xgb_path, "rb") as f:
-            _xgb_models = pickle.load(f)
+        _xgb_models = load_trusted_pickle(xgb_path, MODEL_DIR)
 
     # Neural Network
     nn_params_path = os.path.join(MODEL_DIR, "mega_nn_params.pkl")
@@ -70,8 +69,7 @@ def _load_models():
             torch = None  # PyTorch not installed: NN model unavailable
         if torch is not None:
             try:
-                with open(nn_params_path, "rb") as f:
-                    _nn_params = pickle.load(f)
+                _nn_params = load_trusted_pickle(nn_params_path, MODEL_DIR)
 
                 class MegaNN(nn.Module):
                     def __init__(self, input_size):
@@ -110,14 +108,12 @@ def _load_models():
     # GBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     if os.path.exists(gbm_path):
-        with open(gbm_path, "rb") as f:
-            _gbm_models = pickle.load(f)
+        _gbm_models = load_trusted_pickle(gbm_path, MODEL_DIR)
 
     # Ensemble
     ens_path = os.path.join(MODEL_DIR, "mega_ensemble.pkl")
     if os.path.exists(ens_path):
-        with open(ens_path, "rb") as f:
-            _ensemble = pickle.load(f)
+        _ensemble = load_trusted_pickle(ens_path, MODEL_DIR)
 
     _models_loaded = True
 
@@ -150,6 +146,13 @@ def predict_match(event, *, use_opening=False):
         dict with prediction details, or None if can't predict
     """
     _load_models()
+    if use_opening and not eligible_artifact((_xgb_models or {}).get("replay_metadata"), event):
+        return None
+
+    if use_opening:
+        event = observed_event(event)
+        if event is None:
+            return None
 
     # Get team info
     teams = event.get("teams", {})
@@ -171,7 +174,13 @@ def predict_match(event, *, use_opening=False):
     # The final-state store cannot reconstruct what was known at match time.
     home_stats = {}
     away_stats = {}
-    if not use_opening:
+    if use_opening:
+        archive = local_archive()
+        if archive:
+            home_stats, away_stats = archive.joined(event)
+            if not (home_stats and away_stats):
+                home_stats, away_stats = {}, {}
+    else:
         home_stats = _get_player_stats(home_tid, away_tid, date_str, "Hard")
         away_stats = _get_player_stats(away_tid, home_tid, date_str, "Hard")
     has_history = bool(home_stats.get("player_id"))
@@ -203,7 +212,7 @@ def predict_match(event, *, use_opening=False):
             model_preds["xgb"] = model.predict_proba(X)[0, 1]
 
     # Neural Network
-    if _nn_model and _nn_params:
+    if not use_opening and _nn_model and _nn_params:
         import torch
         mean, std = _nn_params["mean"], _nn_params["std"]
         X_norm = (X - mean) / std
@@ -221,8 +230,10 @@ def predict_match(event, *, use_opening=False):
     # When USE_XGB_ONLY is True and XGBoost produced a prediction, use it
     # directly instead of routing through the ensemble stacker (which is
     # polluted by the currently-broken NN and CatBoost weights).
-    if USE_XGB_ONLY and "xgb" in model_preds:
+    if (USE_XGB_ONLY or use_opening) and "xgb" in model_preds:
         home_prob = model_preds["xgb"]
+    elif use_opening:
+        return None
     elif _ensemble and model_preds:
         # Full ensemble path (fallback when XGB unavailable or flag is off)
         model_names = _ensemble["model_names"]
