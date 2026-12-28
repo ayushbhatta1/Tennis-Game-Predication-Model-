@@ -14,6 +14,7 @@ import torch.nn as nn
 from sklearn.metrics import accuracy_score, log_loss
 from torch.utils.data import DataLoader, TensorDataset
 
+from safe_load import record_model_hash
 from splits import seed_everything, temporal_validation_split
 
 
@@ -221,6 +222,7 @@ def train():
     }
     with open(model_dir / "mega_nn_params.pkl", "wb") as f:
         pickle.dump(params, f)
+    record_model_hash(model_dir / "mega_nn_params.pkl", model_dir)
     print("Saved params & ensemble  -> model/mega_nn_params.pkl")
 
     results = {

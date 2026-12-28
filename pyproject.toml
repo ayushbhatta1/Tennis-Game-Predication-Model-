@@ -32,7 +32,7 @@ py-modules = [
     "fetch_everything", "historical_model", "mega_deep_trainer", "mega_ensemble",
     "mega_gbm_trainer", "mega_nn_trainer", "mega_parlay", "mega_predict",
     "mega_xgb_trainer", "nn_model", "nn_predict", "parlay", "player_resolver",
-    "predictor", "props_predictor", "scrape_matches", "splits",
+    "predictor", "props_predictor", "scrape_matches", "splits", "tournament_replay",
 ]
 
 [tool.pytest.ini_options]

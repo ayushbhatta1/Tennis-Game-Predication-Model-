@@ -21,6 +21,8 @@ import pickle
 from collections import defaultdict
 from datetime import datetime, timedelta
 
+from safe_load import record_model_hash
+
 BASE_DIR = os.path.dirname(__file__)
 HIST_DIR = os.path.join(BASE_DIR, "historical")
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -546,6 +548,7 @@ def build_store():
     os.makedirs(MODEL_DIR, exist_ok=True)
     with open(STORE_FILE, "wb") as f:
         pickle.dump(store, f, protocol=pickle.HIGHEST_PROTOCOL)
+    record_model_hash(STORE_FILE, MODEL_DIR)
 
     size_mb = os.path.getsize(STORE_FILE) / 1024 / 1024
     print(f"\nFeature store saved to {STORE_FILE} ({size_mb:.0f} MB)")

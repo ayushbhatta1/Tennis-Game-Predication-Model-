@@ -22,6 +22,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
 from nn_model import american_to_prob, determine_winner, extract_features
+from safe_load import record_model_hash
 from splits import seed_everything, temporal_validation_split
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "cache")
@@ -463,6 +464,7 @@ def train_deep_model():
             "feat_std": feat_std.numpy(),
             "num_players": len(player_to_idx),
         }, f)
+    record_model_hash(os.path.join(MODEL_DIR, "deep_params.pkl"), MODEL_DIR)
 
     print("\nDeep model saved to model/tennis_deep.pt")
     print(f"Player embeddings: {len(player_to_idx)} players")

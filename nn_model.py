@@ -5,6 +5,7 @@ Trains a neural network on historical match data with features extracted
 from odds markets, then predicts upcoming matches.
 """
 
+import argparse
 import glob
 import json
 import os
@@ -12,6 +13,8 @@ import tempfile
 from datetime import date
 
 import numpy as np
+
+from tournament_replay import artifact_metadata, event_times, observed_event, result_label, timestamp
 
 
 # Feature extraction
@@ -173,28 +176,7 @@ def extract_features(event, use_opening=False):
 
 def determine_winner(event):
     """Return 1 if home won, 0 if away won, None if unknown."""
-    teams = event.get("teams", {})
-    results = event.get("results", {})
-
-    home_score = teams.get("home", {}).get("score")
-    away_score = teams.get("away", {}).get("score")
-
-    if home_score is not None and away_score is not None:
-        if home_score > away_score:
-            return 1
-        elif away_score > home_score:
-            return 0
-
-    game_results = results.get("game", {}) or results.get("reg", {})
-    if game_results:
-        home_pts = game_results.get("home", {}).get("points", 0)
-        away_pts = game_results.get("away", {}).get("points", 0)
-        if home_pts > away_pts:
-            return 1
-        elif away_pts > home_pts:
-            return 0
-
-    return None
+    return result_label(event)
 
 
 def load_dataset():
@@ -227,12 +209,20 @@ def load_dataset():
             has_opening = bool(hml.get("openFairOdds"))
 
             # Use opening odds where available, closing otherwise
-            features = extract_features(event, use_opening=has_opening)
+            snapshot = observed_event(event)
+            if snapshot is not None:
+                has_opening = True
+            features = extract_features(snapshot or event, use_opening=has_opening)
             if features is None:
                 continue
 
             event_id = event.get("eventID")
             if event_id and event_id in seen_ids:
+                continue
+            quoted, settled = event_times(event) if snapshot else (None, None)
+            try:
+                event_day = timestamp(status["startsAt"]).date().isoformat()
+            except (KeyError, TypeError, ValueError):
                 continue
             if event_id:
                 seen_ids.add(event_id)
@@ -242,7 +232,12 @@ def load_dataset():
                 "home": event["teams"]["home"]["names"]["long"],
                 "away": event["teams"]["away"]["names"]["long"],
                 "league": event.get("leagueID"),
-                "date": (status.get("startsAt") or "")[:10],
+                "date": event_day,
+                "event_id": event_id,
+                "winner": winner,
+                "features": features.tolist() if snapshot is not None else None,
+                "opening_observed_at": quoted.isoformat() if has_opening and quoted else None,
+                "result_observed_at": settled.isoformat() if settled else None,
                 "has_opening": has_opening,
             })
 
@@ -259,7 +254,7 @@ def served_probability(raw):
     return np.clip(1 / (1 + np.exp(-logit / 2.0)), 0.05, 0.95)
 
 
-def chronological_split(meta):
+def chronological_split(meta, *, observed_only=False):
     """Require dated matches and reserve opening quotes for forward evaluation."""
     train, validation, holdout = [], [], []
     for i, match in enumerate(meta):
@@ -267,6 +262,22 @@ def chronological_split(meta):
             day = date.fromisoformat(match["date"]).isoformat()
         except (KeyError, ValueError, TypeError):
             continue
+        if observed_only:
+            try:
+                opening = timestamp(match["opening_observed_at"])
+                result = timestamp(match["result_observed_at"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if not match.get("event_id") or not match["has_opening"] or result <= opening:
+                continue
+            validation_at = timestamp(VALIDATION_START + "T00:00:00Z")
+            holdout_at = timestamp(HOLDOUT_START + "T00:00:00Z")
+            if day < VALIDATION_START and result >= validation_at:
+                continue
+            if VALIDATION_START <= day < HOLDOUT_START and (opening < validation_at or result >= holdout_at):
+                continue
+            if day >= HOLDOUT_START and opening < holdout_at:
+                continue
         if day < VALIDATION_START:
             train.append(i)
         elif match["has_opening"]:
@@ -277,7 +288,7 @@ def chronological_split(meta):
     return train, validation, holdout
 
 
-def train_model(*, model_dir=None, epochs=200):
+def train_model(*, model_dir=None, epochs=200, observed_only=False):
     """Select an epoch on February validation loss, then evaluate the March holdout."""
     import torch
     import torch.nn as nn
@@ -287,7 +298,9 @@ def train_model(*, model_dir=None, epochs=200):
 
     torch.manual_seed(42)
     X, y, meta = load_dataset()
-    train, validation, holdout = chronological_split(meta)
+    train, validation, holdout = chronological_split(meta, observed_only=observed_only)
+    scope = "observed opening and settlement" if observed_only else "exploratory date-only split"
+    print(f"Evaluation scope: {scope}")
     X_train, y_train = X[train], y[train]
     X_valid, y_valid = X[validation], y[validation]
     X_test, y_test = X[holdout], y[holdout]
@@ -385,6 +398,7 @@ def train_model(*, model_dir=None, epochs=200):
             calibration[bucket_name] = {"total": 0, "correct": 0, "actual_pct": 0, "avg_predicted_pct": 0}
 
     results = {
+        "scope": scope,
         "train_size": len(X_train),
         "test_size": len(X_test),
         "honest_test_size": len(X_test),
@@ -406,7 +420,8 @@ def train_model(*, model_dir=None, epochs=200):
         tmp_path = tmp.name
     try:
         torch.save({"state_dict": model.state_dict(), "mean": torch.tensor(mean),
-                    "std": torch.tensor(std), "holdout_start": HOLDOUT_START}, tmp_path)
+                    "std": torch.tensor(std), "holdout_start": HOLDOUT_START,
+                    "replay_metadata": artifact_metadata([meta[i] for i in train + validation]) if observed_only else None}, tmp_path)
         os.replace(tmp_path, os.path.join(model_dir, "tennis_nn.pt"))
     finally:
         if os.path.exists(tmp_path):
@@ -442,4 +457,6 @@ def predict_match(event, model=None, mean=None, std=None):
 
 
 if __name__ == "__main__":
-    results, model, mean, std = train_model()
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--observed-only", action="store_true", help="require and purge by quote and outcome observations")
+    train_model(observed_only=cli.parse_args().observed_only)

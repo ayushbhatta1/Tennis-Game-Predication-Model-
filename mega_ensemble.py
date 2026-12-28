@@ -17,6 +17,7 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, log_loss
 
+from safe_load import load_trusted_pickle, record_model_hash
 from splits import SEED, temporal_validation_split
 
 BASE_DIR = os.path.dirname(__file__)
@@ -37,8 +38,7 @@ def get_xgb_predictions(X, variant="full"):
     path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if not os.path.exists(path):
         return None
-    with open(path, "rb") as f:
-        data = pickle.load(f)
+    data = load_trusted_pickle(path, MODEL_DIR)
 
     model = data.get(variant)
     if model is None:
@@ -64,8 +64,7 @@ def get_nn_predictions(X):
     if not os.path.exists(params_path):
         return None
 
-    with open(params_path, "rb") as f:
-        params = pickle.load(f)
+    params = load_trusted_pickle(params_path, MODEL_DIR)
 
     mean = params["mean"]
     std = params["std"]
@@ -144,8 +143,7 @@ def get_gbm_predictions(X, model_type="catboost", variant="full"):
     path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     if not os.path.exists(path):
         return None
-    with open(path, "rb") as f:
-        data = pickle.load(f)
+    data = load_trusted_pickle(path, MODEL_DIR)
 
     key = f"{model_type}_{variant}"
     model = data.get(key)
@@ -344,6 +342,7 @@ def build_ensemble():
 
     with open(os.path.join(MODEL_DIR, "mega_ensemble.pkl"), "wb") as f:
         pickle.dump(config, f)
+    record_model_hash(os.path.join(MODEL_DIR, "mega_ensemble.pkl"), MODEL_DIR)
 
     print("\nEnsemble saved to model/mega_ensemble.pkl")
     print(f"Full ensemble test accuracy: {(stack_acc if use_stacking else best_acc)*100:.1f}%")

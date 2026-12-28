@@ -38,7 +38,7 @@ def _assert_security_headers(resp):
     assert resp.headers["X-Frame-Options"] == "DENY"
 
 
-@pytest.mark.parametrize("path", ["/", "/backtest", "/parlays"])
+@pytest.mark.parametrize("path", ["/", "/backtest", "/parlays", "/research"])
 def test_pages_have_security_headers(client, path):
     resp = client.get(path)
     assert resp.status_code == 200

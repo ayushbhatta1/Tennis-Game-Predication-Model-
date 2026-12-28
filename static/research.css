@@ -1,0 +1,25 @@
+* { box-sizing: border-box }
+body { margin:0; color:var(--text); background:var(--bg); font:1rem/1.55 system-ui,sans-serif }
+header { border-bottom:1px solid var(--border) }
+header nav, main { max-width:60rem; margin:auto; padding:1.1rem clamp(1rem,4vw,3rem) }
+header nav { display:flex; justify-content:space-between }
+a { color:var(--purple); text-underline-offset:.2em }
+main { padding-block:clamp(2rem,5vw,4rem) }
+h1 { font:600 clamp(2.4rem,6vw,4.1rem)/1.05 Georgia,serif; margin:0 0 1rem; letter-spacing:-.03em }
+h2 { font-size:1.35rem; margin:.5rem 0 } p { max-width:65ch }
+.intro, small { color:var(--text-dim) }
+.switch { display:flex; flex-wrap:wrap; gap:1.2rem; margin:2rem 0 1.25rem; border-bottom:1px solid var(--border) }
+.switch a { padding:.6rem 0; text-decoration:none }
+.switch [aria-current=page] { border-bottom:3px solid var(--purple); font-weight:700 }
+.sample,.empty,details { border-left:3px solid var(--purple); background:var(--card); padding:.8rem 1.2rem }
+.sample { max-width:none }
+.summary { display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; margin:1.5rem 0 2.5rem }
+.summary div { border-bottom:1px solid var(--border); padding:.5rem }
+strong { display:block; font-size:2rem }
+section { margin:2rem 0 }
+.scroll { overflow-x:auto }
+table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+th,td { padding:.65rem .4rem; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap }
+th:first-child,td:first-child { text-align:left }
+details { margin-top:1.5rem } summary { cursor:pointer } code { overflow-wrap:anywhere }
+@media(max-width:42rem) { small {font-size:.77rem} th,td{font-size:.87rem} .summary {gap:.2rem} }

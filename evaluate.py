@@ -7,10 +7,11 @@ per-surface, per-league, upset detection.
 
 import json
 import os
-import pickle
 
 import numpy as np
 from sklearn.metrics import accuracy_score, log_loss
+
+from safe_load import load_trusted_pickle
 
 BASE_DIR = os.path.dirname(__file__)
 MODEL_DIR = os.path.join(BASE_DIR, "model")
@@ -33,8 +34,7 @@ def get_model_predictions(X_test, test_meta):
     # XGBoost
     xgb_path = os.path.join(MODEL_DIR, "mega_xgb.pkl")
     if os.path.exists(xgb_path):
-        with open(xgb_path, "rb") as f:
-            xgb_data = pickle.load(f)
+        xgb_data = load_trusted_pickle(xgb_path, MODEL_DIR)
         for variant in ["full", "history", "odds"]:
             model = xgb_data.get(variant)
             if model:
@@ -53,8 +53,7 @@ def get_model_predictions(X_test, test_meta):
             import torch
             import torch.nn as nn
 
-            with open(nn_params_path, "rb") as f:
-                params = pickle.load(f)
+            params = load_trusted_pickle(nn_params_path, MODEL_DIR)
 
             mean, std = params["mean"], params["std"]
             input_size = params["input_size"]
@@ -104,8 +103,7 @@ def get_model_predictions(X_test, test_meta):
     # CatBoost / LightGBM
     gbm_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     if os.path.exists(gbm_path):
-        with open(gbm_path, "rb") as f:
-            gbm_data = pickle.load(f)
+        gbm_data = load_trusted_pickle(gbm_path, MODEL_DIR)
         for model_type in ["catboost", "lgbm"]:
             for variant in ["full", "history", "odds"]:
                 key = f"{model_type}_{variant}"
@@ -126,8 +124,7 @@ def get_model_predictions(X_test, test_meta):
     # Ensemble
     ens_path = os.path.join(MODEL_DIR, "mega_ensemble.pkl")
     if os.path.exists(ens_path):
-        with open(ens_path, "rb") as f:
-            ens = pickle.load(f)
+        ens = load_trusted_pickle(ens_path, MODEL_DIR)
         # Reconstruct stacking input
         model_names = ens["model_names"]
         stack_cols = []
@@ -211,6 +208,8 @@ def compute_calibration(y_true, y_pred):
 
 def evaluate():
     """Run full evaluation on all models."""
+    scope = "Exploratory date-split arrays; feature capture and checkpoint availability are unverified."
+    print(scope)
     print("Loading test data...")
     X_test, y_test, test_meta, feature_names = load_test_data()
     print(f"Test set: {len(X_test)} matches")
@@ -250,10 +249,11 @@ def evaluate():
     results = {k: v for k, v in overall.items() if k in predictions}
     if not results:
         print("\nNo trained models found; only baselines were scored.")
-        return {"test_size": len(X_test), "results": all_results}
+        return {"evaluation_scope": scope, "test_size": len(X_test), "results": all_results}
 
     # === Calibration for best model ===
     # Highest test accuracy is reported for description only; nothing is tuned on it.
+    print("Model breakdown selected after observing test accuracy; these slices are descriptive.")
     best_model = max(results, key=lambda k: results[k]["accuracy"])
     best_preds = predictions[best_model]
     cal = compute_calibration(y_test, best_preds)
@@ -305,6 +305,8 @@ def evaluate():
 
     # === Save report ===
     report = {
+        "evaluation_scope": scope,
+        "selection": "highest observed test accuracy, exploratory",
         "test_size": len(X_test),
         "results": all_results,
         "best_model": best_model,

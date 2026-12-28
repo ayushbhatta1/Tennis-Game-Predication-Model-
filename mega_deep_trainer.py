@@ -29,6 +29,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from safe_load import load_trusted_pickle, record_model_hash
 from splits import seed_everything, temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -429,8 +430,7 @@ def train():
     # ------------------------------------------------------------------
     print("\nLoading feature store...")
     store_path = os.path.join(MODEL_DIR, "feature_store.pkl")
-    with open(store_path, "rb") as f:
-        store = pickle.load(f)
+    store = load_trusted_pickle(store_path, MODEL_DIR)
     print(f"  Records: {len(store['records'])}")
 
     print("Loading training data...")
@@ -714,6 +714,7 @@ def train():
             "lstm_input_size": LSTM_INPUT_SIZE,
             "best_val_acc": best_acc,
         }, f, protocol=pickle.HIGHEST_PROTOCOL)
+    record_model_hash(params_path, MODEL_DIR)
 
     print(f"\nModel saved to {model_path}")
     print(f"Params saved to {params_path}")

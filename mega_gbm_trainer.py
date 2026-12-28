@@ -19,6 +19,7 @@ import time
 import numpy as np
 from sklearn.metrics import accuracy_score, log_loss
 
+from safe_load import record_model_hash
 from splits import temporal_validation_split
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -331,6 +332,7 @@ def train():
     out_path = os.path.join(MODEL_DIR, "mega_gbm.pkl")
     with open(out_path, "wb") as f:
         pickle.dump(results, f)
+    record_model_hash(out_path, MODEL_DIR)
     print(f"\nSaved {len(results)} models to {out_path}")
     print("Keys:", sorted(results.keys()))
 
